@@ -218,6 +218,11 @@ fun AppNavHost(
   // carregar), o D-pad agiria num item invisível e o app pareceria travado. Redireciona para o overlay.
   val profileFocus = remember { androidx.compose.ui.focus.FocusRequester() }
   var profileHasFocus by remember { mutableStateOf(false) }
+  // Diálogos (atualização, sair etc.) ficam por cima dos perfis: com o foco num deles, os perfis
+  // não podem tomar o foco nem as teclas, senão o D-pad age na tela escondida atrás do diálogo.
+  var rootHasFocus by remember { mutableStateOf(false) }
+  var navHasFocus by remember { mutableStateOf(false) }
+  val dialogHasFocus = rootHasFocus && !navHasFocus && !profileHasFocus
   // Abre já com o 1º perfil focado e recupera o foco se a tela de baixo o tomar ao carregar.
   // (Aberta por toque, o pedido é recusado; a 1ª tecla entrega o foco via initialKeyFocus.)
   androidx.compose.runtime.LaunchedEffect(profileScreen != null, profileHasFocus) {
@@ -225,14 +230,16 @@ fun AppNavHost(
       repeat(10) {
           kotlinx.coroutines.delay(80)
           if (profileHasFocus) return@LaunchedEffect
+          if (rootHasFocus && !navHasFocus) return@repeat // um diálogo está com o foco
           runCatching { profileFocus.requestFocus() }
       }
   }
   // Overlays registram o item inicial; a 1ª tecla depois do toque leva o foco até ele (sem anel no toque).
   val initialFocusStack = com.ntv2.app.core.ui.rememberInitialFocusStack()
   Box(modifier = Modifier.fillMaxSize()
+      .onFocusChanged { rootHasFocus = it.hasFocus }
       .onPreviewKeyEvent { e ->
-      if (profileScreen == null || profileHasFocus || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+      if (profileScreen == null || profileHasFocus || dialogHasFocus || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
       val nav = when (e.key) {
           Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
           Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
@@ -250,6 +257,7 @@ fun AppNavHost(
     NavHost(
         navController = navController,
         startDestination = RoutePath.LOGIN,
+        modifier = Modifier.onFocusChanged { navHasFocus = it.hasFocus },
         enterTransition = { androidx.compose.animation.EnterTransition.None },
         exitTransition = { androidx.compose.animation.ExitTransition.None },
         popEnterTransition = { androidx.compose.animation.EnterTransition.None },

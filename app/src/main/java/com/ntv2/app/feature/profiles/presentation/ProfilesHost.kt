@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +51,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +70,7 @@ import com.ntv2.app.core.ui.BrandShapes
 import com.ntv2.app.core.ui.ConfirmDialog
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.initialKeyFocus
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.core.ui.trapFocus
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -341,24 +348,36 @@ private fun ProfileGrid(
 @Composable
 private fun ProfileCell(p: Profile, size: androidx.compose.ui.unit.Dp, editing: Boolean, modifier: Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val motion = com.ntv2.app.core.ui.motionEnabled()
+    // Toque/OK: o avatar "afunda" (escala 0,97 e desce 1 dp) em 100 ms, como um botão físico.
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed && motion) 0.97f else 1f,
+        androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Fast, easing = com.ntv2.app.core.ui.Motion.EaseOut),
+        label = "pressAvatar"
+    )
+    // Anel de foco: mesma forma do avatar, afastado 4 dp (raio externo = interno + folga, concêntrico).
+    val ringShape = remember(size) { com.ntv2.app.core.ui.SquircleShape((size.value * 0.28f + 4f) / (size.value + 8f)) }
     Column(
         modifier
             .width(size + 24.dp)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             Modifier
-                .scale(if (focused) 1.06f else 1f)
-                .border(if (focused) 3.dp else 0.dp, if (focused) BrandColors.Accent else Color.Transparent, RoundedCornerShape(size * 0.28f + 4.dp))
+                .scale((if (focused) 1.06f else 1f) * pressScale)
+                .offset(y = if (pressed && motion) 1.dp else 0.dp)
+                .border(if (focused) 3.dp else 0.dp, if (focused) BrandColors.Accent else Color.Transparent, ringShape)
                 .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
             ProfileAvatar(p, size)
             if (editing) {
-                Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color(0x8C090B0F)))
+                Box(Modifier.size(size).clip(AvatarShape).background(Color(0x8C090B0F)))
                 Box(Modifier.size(40.dp).clip(CircleShape).background(ProfileText), contentAlignment = Alignment.Center) {
                     Icon(NbrIcons.Pencil, contentDescription = "Editar", tint = com.ntv2.app.core.ui.BrandColors.OnCta, modifier = Modifier.size(18.dp))
                 }
@@ -384,9 +403,9 @@ private fun AddCell(size: androidx.compose.ui.unit.Dp, modifier: Modifier, onCli
             Modifier
                 .padding(4.dp)
                 .size(size)
-                .clip(RoundedCornerShape(size * 0.28f))
+                .clip(AvatarShape)
                 .background(BrandColors.Fill)
-                .border(2.dp, if (focused) BrandColors.Accent else BrandColors.Border, RoundedCornerShape(size * 0.28f)),
+                .border(2.dp, if (focused) BrandColors.Accent else BrandColors.Border, AvatarShape),
             contentAlignment = Alignment.Center
         ) { Icon(NbrIcons.Plus, contentDescription = null, tint = BrandColors.TextSecondary, modifier = Modifier.size(36.dp)) }
         Text("Adicionar", style = NbrType.ItemTitle, color = BrandColors.TextSecondary)
@@ -470,16 +489,44 @@ private fun EditProfile(
     }
 }
 
+/**
+ * Campo do nome. No controle remoto (TV) focar o campo abria o teclado na hora e o teclado prendia o
+ * D-pad, sem como descer para o resto da tela. Ali o campo vira um "botão": ↑/↓ passam por ele, OK abre
+ * a edição (e o teclado) e ✓ do teclado ou Voltar encerram, devolvendo o foco ao campo. No toque, igual.
+ */
 @Composable
 private fun NameField(value: String, onChange: (String) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    val dpad = rememberAdaptiveLayoutInfo().isTv
+    var fieldFocused by remember { mutableStateOf(false) }
+    var boxFocused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val box = remember { FocusRequester() }
+    val field = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(editing) { if (editing) runCatching { field.requestFocus() } }
+    fun stopEditing() {
+        editing = false
+        runCatching { box.requestFocus() }
+    }
+    val highlighted = fieldFocused || boxFocused
     Row(
         Modifier
             .fillMaxWidth()
             .height(50.dp)
+            .then(
+                if (dpad) Modifier
+                    .focusRequester(box)
+                    .onFocusChanged { boxFocused = it.isFocused }
+                    .onKeyEvent { e ->
+                        val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (ok && !editing && e.type == KeyEventType.KeyDown) { editing = true; true } else false
+                    }
+                    .focusable()
+                else Modifier
+            )
             .clip(BrandShapes.Field)
             .background(BrandColors.Surface)
-            .border(if (focused) 1.5.dp else 1.dp, if (focused) BrandColors.Accent else BrandColors.BorderSubtle, BrandShapes.Field)
+            .border(if (highlighted) 1.5.dp else 1.dp, if (highlighted) BrandColors.Accent else BrandColors.BorderSubtle, BrandShapes.Field)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -491,8 +538,35 @@ private fun NameField(value: String, onChange: (String) -> Unit) {
                 singleLine = true,
                 textStyle = NbrType.BodyLarge.copy(fontSize = 16.sp, color = ProfileText),
                 cursorBrush = SolidColor(BrandColors.Accent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
+                    if (dpad) stopEditing() else focusManager.clearFocus()
+                }),
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(field)
+                    // Controle remoto: só recebe foco em edição (senão o D-pad cairia nele e abriria o teclado).
+                    .focusProperties { canFocus = !dpad || editing }
+                    .onFocusChanged {
+                        fieldFocused = it.isFocused
+                        if (!it.isFocused && editing) editing = false
+                    }
+                    // Numa linha só ↑/↓ não servem dentro do campo: saem para o item de cima/de baixo.
+                    // Voltar (teclado já fechado) encerra a edição em vez de sair da tela.
+                    .onPreviewKeyEvent { e ->
+                        if (dpad && editing && e.key == Key.Back) {
+                            if (e.type == KeyEventType.KeyUp) stopEditing()
+                            return@onPreviewKeyEvent true
+                        }
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionDown -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                            Key.DirectionUp -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+                            else -> false
+                        }
+                    }
             )
         }
         Text("${value.length}/${ProfileRules.MAX_NAME}", style = NbrType.Caption, color = BrandColors.TextMuted)
@@ -573,10 +647,17 @@ private fun PinPad(
     onComplete: (String) -> String?
 ) {
     var pin by remember(title) { mutableStateOf("") }
-    var error by remember(title) { mutableStateOf<String?>(null) }
+    // Sem chave no título: "Os PINs não conferem" volta ao passo 1 (título novo) e o aviso tem de continuar.
+    // Some na próxima tecla.
+    var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
-    val firstKey = remember { FocusRequester() }
-    LaunchedEffect(title) { runCatching { firstKey.requestFocus() } }
+    // Foco inicial no "5" (centro do teclado 3×4): qualquer tecla fica a no máximo 3 toques do D-pad.
+    val centerKey = remember { FocusRequester() }
+    var errorCount by remember(title) { mutableStateOf(0) }
+    LaunchedEffect(title, errorCount) { runCatching { centerKey.requestFocus() } }
+    val layoutInfo = rememberAdaptiveLayoutInfo()
+    // Controle remoto (TV de verdade): Voltar apaga o último dígito; com o PIN vazio, sai da tela.
+    val dpad = layoutInfo.isTv
     fun press(d: String) {
         if (pin.length >= 4) return
         error = null
@@ -586,9 +667,58 @@ private fun PinPad(
             val err = onComplete(entered)
             pin = ""
             error = err
+            if (err != null) errorCount++ // devolve o foco ao centro para redigitar
         }
     }
     fun delete() { if (pin.isNotEmpty()) pin = pin.dropLast(1) }
+    BackHandler(enabled = dpad && pin.isNotEmpty()) { delete() }
+
+    // Aberto por toque, o pedido de foco é recusado: a 1ª tecla do D-pad leva o foco ao "5".
+    val keyModifier = Modifier.initialKeyFocus(centerKey).onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val digit = when (e.key) {
+            Key.Zero, Key.NumPad0 -> "0"; Key.One, Key.NumPad1 -> "1"; Key.Two, Key.NumPad2 -> "2"
+            Key.Three, Key.NumPad3 -> "3"; Key.Four, Key.NumPad4 -> "4"; Key.Five, Key.NumPad5 -> "5"
+            Key.Six, Key.NumPad6 -> "6"; Key.Seven, Key.NumPad7 -> "7"; Key.Eight, Key.NumPad8 -> "8"
+            Key.Nine, Key.NumPad9 -> "9"; else -> null
+        }
+        when {
+            digit != null -> { press(digit); true }
+            e.key == Key.Backspace || e.key == Key.Delete -> { delete(); true }
+            else -> false
+        }
+    }
+
+    // Cabeçalho, título, pontos e erro (iguais nos dois layouts).
+    val info: @Composable ColumnScope.() -> Unit = {
+        if (avatar != null) ProfileAvatar(avatar, 72.dp)
+        else Box(Modifier.size(72.dp).clip(CircleShape).background(BrandColors.Accent.copy(alpha = 0.12f)).border(1.dp, BrandColors.Accent.copy(alpha = 0.33f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(NbrIcons.Lock, contentDescription = null, tint = BrandColors.Accent, modifier = Modifier.size(30.dp))
+        }
+        Text(title, style = NbrType.SheetTitle.copy(fontSize = 20.sp), color = ProfileText, textAlign = TextAlign.Center)
+        Text(subtitle, style = NbrType.Secondary.copy(lineHeight = 18.sp), color = BrandColors.TextSecondary, textAlign = TextAlign.Center)
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            repeat(4) { i ->
+                val filled = i < pin.length
+                val color = if (error != null) BrandColors.Error else if (filled) BrandColors.Accent else BrandColors.TextMuted
+                Box(Modifier.size(16.dp).clip(CircleShape).background(if (filled) color else Color.Transparent).border(2.dp, color, CircleShape))
+            }
+        }
+        if (error != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(NbrIcons.CircleAlert, contentDescription = null, tint = BrandColors.Error, modifier = Modifier.size(14.dp))
+            Text(error!!, style = NbrType.Caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = BrandColors.Error)
+        }
+    }
+    val forgot: @Composable ColumnScope.() -> Unit = {
+        if (showForgot) {
+            Text(
+                "Esqueci o PIN", style = NbrType.BodyStrong, color = BrandColors.Accent,
+                modifier = Modifier.clip(BrandShapes.Pill).clickable { note = "Em breve: redefinir o PIN pelo celular do dono da conta." }.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+            if (note != null) Text(note!!, style = NbrType.Caption, color = BrandColors.TextMuted, textAlign = TextAlign.Center)
+        }
+    }
+    val onKey: (String) -> Unit = { k -> if (k == "del") delete() else press(k) }
 
     ProfilePage(tv = tv) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -597,76 +727,72 @@ private fun PinPad(
             if (step != null) Text(step, style = NbrType.Caption, color = BrandColors.TextSecondary,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(BrandColors.Fill).padding(horizontal = 10.dp, vertical = 4.dp))
         }
-        Column(
-            Modifier.fillMaxWidth().weight(1f)
-                .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val digit = when (e.key) {
-                        Key.Zero, Key.NumPad0 -> "0"; Key.One, Key.NumPad1 -> "1"; Key.Two, Key.NumPad2 -> "2"
-                        Key.Three, Key.NumPad3 -> "3"; Key.Four, Key.NumPad4 -> "4"; Key.Five, Key.NumPad5 -> "5"
-                        Key.Six, Key.NumPad6 -> "6"; Key.Seven, Key.NumPad7 -> "7"; Key.Eight, Key.NumPad8 -> "8"
-                        Key.Nine, Key.NumPad9 -> "9"; else -> null
-                    }
-                    when {
-                        digit != null -> { press(digit); true }
-                        e.key == Key.Backspace || e.key == Key.Delete -> { delete(); true }
-                        else -> false
-                    }
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (avatar != null) ProfileAvatar(avatar, 72.dp)
-            else Box(Modifier.size(72.dp).clip(CircleShape).background(BrandColors.Accent.copy(alpha = 0.12f)).border(1.dp, BrandColors.Accent.copy(alpha = 0.33f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(NbrIcons.Lock, contentDescription = null, tint = BrandColors.Accent, modifier = Modifier.size(30.dp))
-            }
-            Text(title, style = NbrType.SheetTitle.copy(fontSize = 20.sp), color = ProfileText, textAlign = TextAlign.Center)
-            Text(subtitle, style = NbrType.Secondary.copy(lineHeight = 18.sp), color = BrandColors.TextSecondary, textAlign = TextAlign.Center)
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                repeat(4) { i ->
-                    val filled = i < pin.length
-                    val color = if (error != null) BrandColors.Error else if (filled) BrandColors.Accent else BrandColors.TextMuted
-                    Box(Modifier.size(16.dp).clip(CircleShape).background(if (filled) color else Color.Transparent).border(2.dp, color, CircleShape))
-                }
-            }
-            if (error != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(NbrIcons.CircleAlert, contentDescription = null, tint = BrandColors.Error, modifier = Modifier.size(14.dp))
-                Text(error!!, style = NbrType.Caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = BrandColors.Error)
-            }
-            Spacer(Modifier.height(4.dp))
-            val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
-            if (tv) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    (keys.filter { it.isNotEmpty() }).forEachIndexed { i, k ->
-                        PinKey(k, if (i == 0) Modifier.focusRequester(firstKey) else Modifier, size = 48) { if (k == "del") delete() else press(k) }
-                    }
-                }
-            } else {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    keys.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            row.forEach { k ->
-                                if (k.isEmpty()) Spacer(Modifier.width(76.dp))
-                                else PinKey(k, if (k == "1") Modifier.focusRequester(firstKey) else Modifier, size = 0) { if (k == "del") delete() else press(k) }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (showForgot) {
-                Text(
-                    "Esqueci o PIN", style = NbrType.BodyStrong, color = BrandColors.Accent,
-                    modifier = Modifier.clip(BrandShapes.Pill).clickable { note = "Em breve: redefinir o PIN pelo celular do dono da conta." }.padding(horizontal = 12.dp, vertical = 8.dp)
+        if (tv) {
+            // Paisagem (TV e tablet deitado): informações à esquerda, teclado 3×4 à direita.
+            Row(
+                Modifier.fillMaxWidth().weight(1f).then(keyModifier),
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = { info(); forgot() }
                 )
-                if (note != null) Text(note!!, style = NbrType.Caption, color = BrandColors.TextMuted, textAlign = TextAlign.Center)
+                // D-pad: círculos de 56; toque (tablet): 64, alvo maior para o dedo. Encolhe se a altura
+                // não comporta as 4 fileiras (ex.: celular deitado), com piso de 44.
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.fillMaxHeight(), contentAlignment = Alignment.Center
+                ) {
+                    val fit = ((maxHeight.value - 3 * 14f) / 4f).toInt()
+                    val keySize = minOf(if (dpad) 56 else 64, fit).coerceAtLeast(44)
+                    PinKeypad(keySize = keySize, centerKey = centerKey, onKey = onKey)
+                }
             }
-            Spacer(Modifier.height(16.dp))
+        } else {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).then(keyModifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                info()
+                Spacer(Modifier.height(4.dp))
+                PinKeypad(keySize = null, centerKey = centerKey, onKey = onKey)
+                Spacer(Modifier.weight(1f))
+                forgot()
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }
 
-/** Tecla do PIN: 76×64 em pílula no celular; círculo de [size] dp na TV. */
+/**
+ * Teclado 3×4 (1-9, vazio, 0, apagar). [keySize] null = pílulas 76×64 na largura toda (retrato);
+ * senão círculos de [keySize] dp num bloco compacto (paisagem).
+ */
+@Composable
+private fun PinKeypad(keySize: Int?, centerKey: FocusRequester, onKey: (String) -> Unit) {
+    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del")
+    Column(
+        if (keySize == null) Modifier.fillMaxWidth().padding(horizontal = 24.dp) else Modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        keys.chunked(3).forEach { row ->
+            Row(
+                if (keySize == null) Modifier.fillMaxWidth() else Modifier,
+                horizontalArrangement = if (keySize == null) Arrangement.SpaceBetween else Arrangement.spacedBy(18.dp)
+            ) {
+                row.forEach { k ->
+                    if (k.isEmpty()) Spacer(if (keySize == null) Modifier.width(76.dp) else Modifier.size(keySize.dp))
+                    else PinKey(k, if (k == "5") Modifier.focusRequester(centerKey) else Modifier, size = keySize ?: 0) { onKey(k) }
+                }
+            }
+        }
+    }
+}
+
+/** Tecla do PIN: 76×64 em pílula no retrato; círculo de [size] dp na paisagem (TV/tablet). */
 @Composable
 private fun PinKey(key: String, modifier: Modifier, size: Int, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }

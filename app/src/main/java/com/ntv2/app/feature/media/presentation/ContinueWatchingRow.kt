@@ -27,6 +27,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -77,19 +85,29 @@ internal fun ContinueWatchingRow(
     onCardClick: (MediaCardUi) -> Unit,
     modifier: Modifier = Modifier,
     /** Requester do card (por mediaId): ao fechar os Detalhes o foco volta a ele, não à grade. */
-    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null
+    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null,
+    /** Celular: botão de play no card, que continua direto (o card em si abre os Detalhes). */
+    onPlay: ((MediaCardUi) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
     val cardWidth = if (useTvLayout) 180.dp else 240.dp
     val cardHeight = if (useTvLayout) 101.dp else 135.dp
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 4.dp else 14.dp)) {
+    val listState = rememberLazyListState()
+    val carousel = !useTvLayout && com.ntv2.app.core.ui.motionEnabled()
+    val shownAt = remember { android.os.SystemClock.uptimeMillis() }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 4.dp else PHONE_GRID_GAP)) {
         LibrarySectionTitle("Continuar assistindo", useTvLayout)
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            state = listState,
+            // Celular: a rolagem para com um card encostado na margem (snap).
+            flingBehavior = if (useTvLayout) androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
+                else rememberSnapFlingBehavior(listState),
+            // Celular: mesmo espaço da grade (grid de 8pt).
+            horizontalArrangement = Arrangement.spacedBy(if (useTvLayout) 12.dp else PHONE_GRID_GAP),
             // Folga para o foco (escala + brilho) da TV não ser cortado.
             contentPadding = PaddingValues(vertical = if (useTvLayout) 6.dp else 0.dp)
         ) {
-            items(items, key = { it.mediaId }) { media ->
+            itemsIndexed(items, key = { _, it -> it.mediaId }) { index, media ->
                 ContinueCard(
                     media = media,
                     showCovers = showCovers,
@@ -97,6 +115,8 @@ internal fun ContinueWatchingRow(
                     height = cardHeight,
                     useTvLayout = useTvLayout,
                     focusRequester = focusRequesterFor?.invoke(media.mediaId),
+                    modifier = Modifier.carouselItem(listState, index, shownAt, carousel),
+                    onPlay = if (!useTvLayout && onPlay != null) ({ onPlay(media) }) else null,
                     onClick = { onCardClick(media) }
                 )
             }
@@ -112,6 +132,8 @@ private fun ContinueCard(
     height: androidx.compose.ui.unit.Dp,
     useTvLayout: Boolean,
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    modifier: Modifier = Modifier,
+    onPlay: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -119,7 +141,7 @@ private fun ContinueCard(
     val shape = if (useTvLayout) RoundedCornerShape(10.dp) else BrandShapes.Md
     // Card horizontal (16:9): banner > frame do vídeo > pôster (retrato, só como último recurso).
     val cover = media.backdropPath ?: media.thumbnailPath ?: media.posterPath
-    Column(modifier = Modifier.width(width), verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
+    Column(modifier = modifier.width(width), verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,6 +204,10 @@ private fun ContinueCard(
             if (focused && !gliding) {
                 Box(Modifier.matchParentSize().border(if (useTvLayout) 1.5.dp else 2.dp, BRAND_ACCENT, shape))
             }
+            // Celular: play sempre visível no canto (acima da barra de progresso).
+            if (onPlay != null) {
+                CarouselPlayButton(onPlay, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp))
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
             Text(
@@ -216,8 +242,9 @@ internal fun PosterTrackRow(
     onCardClick: (MediaCardUi) -> Unit,
     modifier: Modifier = Modifier,
     libraryStyle: Boolean = false,
-    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null
-) = PosterTrackRow(androidx.compose.ui.text.AnnotatedString(label), items, showCovers, useTvLayout, onCardClick, modifier, libraryStyle, focusRequesterFor)
+    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null,
+    onPlay: ((MediaCardUi) -> Unit)? = null
+) = PosterTrackRow(androidx.compose.ui.text.AnnotatedString(label), items, showCovers, useTvLayout, onCardClick, modifier, libraryStyle, focusRequesterFor, onPlay)
 
 /** Igual, com título formatado (ex.: "Porque você viu" + título em destaque). */
 @Composable
@@ -230,40 +257,65 @@ internal fun PosterTrackRow(
     modifier: Modifier = Modifier,
     libraryStyle: Boolean = false,
     /** Requester do pôster (por mediaId): ao fechar os Detalhes o foco volta a ele, não à grade. */
-    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null
+    focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null,
+    /** Biblioteca no celular: botão de play no pôster (toca direto; o pôster abre os Detalhes). */
+    onPlay: ((MediaCardUi) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
-    // Protótipo: celular 112×168 dp; TV 200×300 px → 100×150 dp.
+    val listState = rememberLazyListState()
+    val shownAt = remember { android.os.SystemClock.uptimeMillis() }
+    // Biblioteca no celular: pôster com a largura exata de uma coluna da grade logo abaixo (mesma conta
+    // de colunas e espaço), para as trilhas e a grade ficarem alinhadas. TV/Detalhes: medidas do protótipo
+    // (celular 112×168 dp; TV 200×300 px → 100×150 dp).
+    val phoneLibrary = libraryStyle && !useTvLayout
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
     val posterWidth = when {
+        phoneLibrary -> {
+            val columns = columnsForWidthDp(maxWidth.value)
+            (maxWidth - PHONE_GRID_GAP * (columns - 1)) / columns
+        }
         libraryStyle && useTvLayout -> 100.dp
         useTvLayout -> 132.dp
         else -> 112.dp
     }
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (libraryStyle) (if (useTvLayout) 4.dp else 14.dp) else 10.dp)
+        verticalArrangement = Arrangement.spacedBy(if (libraryStyle) (if (useTvLayout) 4.dp else PHONE_GRID_GAP) else 10.dp)
     ) {
         if (libraryStyle) {
             LibrarySectionTitle(label, useTvLayout)
         } else {
             Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = Color.White)
         }
+        val carousel = phoneLibrary && com.ntv2.app.core.ui.motionEnabled()
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            state = listState,
+            // Biblioteca no celular: a rolagem para com um pôster encostado na margem (snap).
+            flingBehavior = if (phoneLibrary) rememberSnapFlingBehavior(listState)
+                else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(),
+            // Biblioteca no celular: mesmo espaço da grade (grid de 8pt). Detalhes e TV seguem com 12.
+            horizontalArrangement = Arrangement.spacedBy(if (libraryStyle && !useTvLayout) PHONE_GRID_GAP else 12.dp),
             contentPadding = PaddingValues(vertical = if (libraryStyle && !useTvLayout) 0.dp else 6.dp)
         ) {
-            items(items, key = { it.mediaId }) { media ->
+            itemsIndexed(items, key = { _, it -> it.mediaId }) { index, media ->
                 if (libraryStyle) {
-                    Column(modifier = Modifier.width(posterWidth), verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
-                        PosterCard(
-                            media = media,
-                            showCovers = showCovers,
-                            width = posterWidth,
-                            showBadge = true,
-                            radius = if (useTvLayout) 10.dp else 12.dp,
-                            modifier = focusRequesterFor?.let { Modifier.focusRequester(it(media.mediaId)) } ?: Modifier,
-                            onClick = { onCardClick(media) }
-                        )
+                    Column(
+                        modifier = Modifier.width(posterWidth).carouselItem(listState, index, shownAt, carousel),
+                        verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)
+                    ) {
+                        Box {
+                            PosterCard(
+                                media = media,
+                                showCovers = showCovers,
+                                width = posterWidth,
+                                showBadge = true,
+                                radius = if (useTvLayout) 10.dp else 12.dp,
+                                modifier = focusRequesterFor?.let { Modifier.focusRequester(it(media.mediaId)) } ?: Modifier,
+                                onClick = { onCardClick(media) }
+                            )
+                            if (phoneLibrary && onPlay != null) {
+                                CarouselPlayButton({ onPlay(media) }, Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp))
+                            }
+                        }
                         Text(
                             media.title,
                             color = TEXT_PRIMARY,
@@ -282,6 +334,7 @@ internal fun PosterTrackRow(
                 }
             }
         }
+    }
     }
 }
 
@@ -362,6 +415,90 @@ internal fun PosterBadge(text: String, modifier: Modifier = Modifier) {
 
 /** Texto principal do protótipo (#F5F5F7). */
 internal val TEXT_PRIMARY = com.ntv2.app.core.ui.BrandColors.TextPrimary
+
+/**
+ * Botão de play das fileiras no celular: círculo de 36 dp (vidro escuro + borda clara) num alvo de toque de
+ * 44 dp. Toca direto, sem passar pelos Detalhes.
+ */
+@Composable
+internal fun CarouselPlayButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color(0x99090B0F))
+                .border(1.dp, Color(0x4DFFFFFF), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(NbrIcons.PlayFilled, contentDescription = "Assistir", tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/**
+ * Efeito de carrossel de cada item da fileira (celular), tudo na fase de desenho (sem recompor por quadro):
+ * - entrada escalonada: sobe 8 dp e aparece (300 ms, 60 ms entre itens) só na 1ª exibição da fileira;
+ * - "focus carousel": o item cortado na borda da tela encolhe até 0,94 e esmaece até 0,7 conforme sai;
+ * - toque: afunda para 0,97 enquanto o dedo está em cima.
+ */
+@Composable
+internal fun Modifier.carouselItem(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    index: Int,
+    rowShownAt: Long,
+    enabled: Boolean
+): Modifier {
+    if (!enabled) return this
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Itens que aparecem depois da entrada (rolando a fileira) já nascem prontos.
+    val late = android.os.SystemClock.uptimeMillis() - rowShownAt > 800
+    val appear = remember { androidx.compose.animation.core.Animatable(if (late) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (appear.value < 1f) {
+            kotlinx.coroutines.delay((index.coerceAtMost(6) * com.ntv2.app.core.ui.Motion.Stagger).toLong())
+            appear.animateTo(1f, androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.In, easing = com.ntv2.app.core.ui.Motion.EaseOut))
+        }
+    }
+    var pressed by remember { mutableStateOf(false) }
+    val press by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) 0.97f else 1f,
+        androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Fast, easing = com.ntv2.app.core.ui.Motion.EaseOut),
+        label = "carouselPress"
+    )
+    val rise = with(density) { 8.dp.toPx() }
+    return this
+        // Só observa o dedo (não consome): o clique do card continua funcionando.
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                pressed = true
+                waitForUpOrCancellation()
+                pressed = false
+            }
+        }
+        .graphicsLayer {
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+            val visible = if (item == null || item.size == 0) 1f else {
+                val start = maxOf(item.offset, info.viewportStartOffset)
+                val end = minOf(item.offset + item.size, info.viewportEndOffset)
+                ((end - start).toFloat() / item.size).coerceIn(0f, 1f)
+            }
+            val edge = 0.94f + 0.06f * visible
+            val s = edge * press
+            scaleX = s
+            scaleY = s
+            alpha = appear.value * (0.7f + 0.3f * visible)
+            translationY = (1f - appear.value) * rise
+        }
+}
 
 /** "faltam X" a partir da fração assistida e da duração; null se não dá para estimar. */
 private fun remainingLabel(media: MediaCardUi): String? {

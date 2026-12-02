@@ -176,7 +176,7 @@ fun ChannelSelectionScreen(
                 title = "Sair da conta?",
                 message = "Você precisará entrar novamente para usar o app.",
                 icon = NbrIcons.LogOut,
-                confirmLabel = "Sair",
+                confirmLabel = "Sair da conta",
                 confirmIcon = NbrIcons.LogOut,
                 cancelLabel = "Cancelar",
                 cancelIcon = NbrIcons.X,

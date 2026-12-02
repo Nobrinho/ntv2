@@ -52,6 +52,7 @@ import com.ntv2.app.core.ui.BrandColors
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.core.ui.brandBackdrop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -88,16 +89,25 @@ private fun easeOutBack(x: Float): Float {
 }
 private fun easeInOutSine(x: Float): Float = (-(cos(PI * x) - 1.0) / 2.0).toFloat()
 
+// Barra de carga enquanto a intro roda; o restante só enche quando o app estiver pronto.
+private const val BAR_BEFORE_READY = 0.85f
+
 /**
  * Intro de marca (cold start) com a logo oficial do NBR Play (brand kit). Pulável (tecla/clique/Voltar).
- * Rodapé do protótipo (01 Splash / TV 01 Splash): "Preparando seu conteúdo…" + barra de carga que
- * acompanha a intro.
+ * Rodapé do protótipo (01 Splash / TV 01 Splash): "Preparando seu conteúdo…" + barra de carga.
+ *
+ * [ready]: o app por trás terminou de carregar (grade com a 1ª página, seletor de perfis já aberto).
+ * A intro roda até o ponto do fade; se ainda não estiver pronto, a marca fica "respirando" ali e a
+ * barra para perto do fim. Só depois de pronto a barra completa e o overlay some.
  */
 @Composable
-fun SplashScreen(onFinished: () -> Unit) {
+fun SplashScreen(ready: Boolean, onFinished: () -> Unit) {
     val t = remember { Animatable(0f) }
+    val bar = remember { Animatable(0f) }
+    val hold = remember { Animatable(0f) }
     val focusRequester = remember { FocusRequester() }
     var done by remember { mutableStateOf(false) }
+    val readyState = androidx.compose.runtime.rememberUpdatedState(ready)
 
     fun finish() {
         if (!done) {
@@ -107,10 +117,24 @@ fun SplashScreen(onFinished: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        launch {
-            t.animateTo(TOTAL, tween(durationMillis = (TOTAL * 1000).toInt(), easing = LinearEasing))
-            finish()
+        val introMs = ((TOTAL - FADE_OUT) * 1000).toInt()
+        launch { bar.animateTo(BAR_BEFORE_READY, tween(introMs, easing = LinearEasing)) }
+        t.animateTo(TOTAL - FADE_OUT, tween(durationMillis = introMs, easing = LinearEasing))
+        if (!readyState.value) {
+            // Pulso suave da marca enquanto espera (0→1→0 em loop).
+            val pulse = launch {
+                while (true) {
+                    hold.animateTo(1f, tween(700, easing = LinearEasing))
+                    hold.animateTo(0f, tween(700, easing = LinearEasing))
+                }
+            }
+            androidx.compose.runtime.snapshotFlow { readyState.value }.first { it }
+            pulse.cancel()
+            launch { hold.animateTo(0f, tween(200)) }
         }
+        bar.animateTo(1f, tween(200, easing = LinearEasing))
+        t.animateTo(TOTAL, tween(durationMillis = (FADE_OUT * 1000).toInt(), easing = LinearEasing))
+        finish()
     }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     // Voltar durante a intro pula direto (não abre o diálogo de sair que existe por trás).
@@ -125,7 +149,8 @@ fun SplashScreen(onFinished: () -> Unit) {
     val lineP = { easeOutCubic(seg(t.value, LINE_START, LINE_END)) }
     val breatheP = { easeInOutSine(seg(t.value, WIPE_END, TOTAL)) }
     val outP = { easeOutCubic(seg(t.value, TOTAL - FADE_OUT, TOTAL)) }
-    val loadP = { easeInOutSine(seg(t.value, 0f, TOTAL - FADE_OUT)) }
+    val loadP = { bar.value }
+    val holdP = { easeInOutSine(hold.value) }
     val tv = rememberAdaptiveLayoutInfo().useTvLayout
     // Largura da marca na tela: na TV a metade da do celular (ocupava quase metade da tela).
     val logoFraction = if (tv) 0.21f else 0.42f
@@ -190,7 +215,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 .padding(8.dp)
                 .graphicsLayer {
                     val pop = popP()
-                    val s = (0.78f + 0.22f * pop) + 0.02f * breatheP() + 0.05f * outP()
+                    val s = (0.78f + 0.22f * pop) + 0.02f * breatheP() + 0.03f * holdP() + 0.05f * outP()
                     scaleX = s
                     scaleY = s
                     rotationZ = -5f * (1f - pop.coerceAtMost(1f))

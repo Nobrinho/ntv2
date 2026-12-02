@@ -57,7 +57,11 @@ private val TEXT = com.ntv2.app.core.ui.BrandColors.TextPrimary // token "text" 
  * - Ícone em círculo no topo, título e mensagem centralizados.
  * - Dois botões **empilhados** (confirmar em cima, cancelar embaixo com foco inicial),
  *   largura total, com ícone e forte feedback visual de foco.
- * - [destructive] pinta o acento em vermelho (ex.: sair da conta / fechar app).
+ * - [destructive] pinta o acento em vermelho: só para ações que perdem algo (sair da conta, excluir).
+ * - [cancelLabel] null: aviso informativo (ou ação obrigatória) com um botão só, que recebe o foco.
+ *   Voltar continua chamando [onDismiss].
+ * - Textos: título verbo + substantivo ("Sair da conta?") e confirmar repetindo o verbo ("Sair da conta"),
+ *   nada de "Sim/Não".
  */
 @Composable
 fun ConfirmDialog(
@@ -66,15 +70,17 @@ fun ConfirmDialog(
     icon: ImageVector,
     confirmLabel: String,
     confirmIcon: ImageVector,
-    cancelLabel: String,
-    cancelIcon: ImageVector,
+    cancelLabel: String?,
+    cancelIcon: ImageVector?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = false
 ) {
     val accent = if (destructive) DESTRUCTIVE else BRAND
+    val hasCancel = cancelLabel != null && cancelIcon != null
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { (if (hasCancel) cancelFocus else confirmFocus).requestFocus() } }
 
     val tv = rememberAdaptiveLayoutInfo().useTvLayout
     Box(
@@ -146,11 +152,12 @@ fun ConfirmDialog(
                     accent = accent,
                     destructive = destructive,
                     tv = tv,
+                    modifier = Modifier.focusRequester(confirmFocus),
                     onClick = onConfirm
                 )
-                DialogButton(
-                    label = cancelLabel,
-                    icon = cancelIcon,
+                if (hasCancel) DialogButton(
+                    label = cancelLabel!!,
+                    icon = cancelIcon!!,
                     primary = false,
                     accent = accent,
                     destructive = false,

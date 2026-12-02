@@ -16,7 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,27 +85,73 @@ fun MainBottomNav(
             .navigationBarsPadding()
             .padding(start = BarSideGap, end = BarSideGap, bottom = BarBottomGap)
     ) {
-        Row(
+        // Abas visíveis, na ordem (Busca/Meu só quando a tela fornece a ação).
+        val tabs = buildList {
+            add(Triple(MainTab.Library, NbrIcons.Clapperboard to "Biblioteca", onLibrary))
+            if (onSearch != null) add(Triple(null, NbrIcons.Search to "Busca", onSearch))
+            if (onMyStuff != null) add(Triple(MainTab.MyStuff, NbrIcons.Heart to "Meu", onMyStuff))
+            add(Triple(MainTab.Channels, NbrIcons.Library to "Canais", onChannels))
+            add(Triple(MainTab.Settings, NbrIcons.Settings to "Config", onSettings))
+        }
+        val selectedIndex = tabs.indexOfFirst { it.first == selected }
+        val grain = rememberGrainBrush()
+        val motion = motionEnabled()
+        // Vidro escuro (sem desfoque real do conteúdo de trás): fundo translúcido + luz especular no topo,
+        // borda de vidro (fio de luz em cima, ciano sutil descendo) e grão de filme.
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(BarHeight)
                 // Sombra do protótipo: #00000066, y 6, blur 20.
                 .shadow(14.dp, BrandShapes.Pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 .clip(BrandShapes.Pill)
-                .background(Color(0xEE151A22))
-                .border(1.dp, BrandColors.BorderSubtle, BrandShapes.Pill)
-                .padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                // 80%: deixa o conteúdo aparecer de leve sem competir com os rótulos (contraste).
+                .background(Color(0xCC151A22))
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, -size.height * 0.2f),
+                            radius = size.width * 0.55f
+                        )
+                    )
+                    drawRect(grain, alpha = 0.05f)
+                }
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.30f),
+                        0.45f to BrandColors.Accent.copy(alpha = 0.16f),
+                        1f to Color.White.copy(alpha = 0.06f)
+                    ),
+                    BrandShapes.Pill
+                )
+                .padding(6.dp)
         ) {
-            MainBottomNavItem(NbrIcons.Clapperboard, "Biblioteca", selected == MainTab.Library, Modifier.weight(1f), onLibrary)
-            if (onSearch != null) {
-                MainBottomNavItem(NbrIcons.Search, "Busca", false, Modifier.weight(1f), onSearch)
+            val itemWidth = maxWidth / tabs.size
+            // Pílula deslizante: o destaque da aba ativa corre até a nova aba (300 ms ease-out).
+            val pillX by androidx.compose.animation.core.animateDpAsState(
+                itemWidth * selectedIndex.coerceAtLeast(0),
+                if (motion) androidx.compose.animation.core.tween(Motion.In, easing = Motion.EaseOut)
+                else androidx.compose.animation.core.snap(),
+                label = "navPill"
+            )
+            if (selectedIndex >= 0) {
+                Box(
+                    Modifier
+                        .offset(x = pillX)
+                        .width(itemWidth)
+                        .fillMaxHeight()
+                        .clip(BrandShapes.Pill)
+                        .background(Color(0x2266D9FF))
+                        .border(1.dp, BrandColors.Accent.copy(alpha = 0.22f), BrandShapes.Pill)
+                )
             }
-            if (onMyStuff != null) {
-                MainBottomNavItem(NbrIcons.Heart, "Meu", selected == MainTab.MyStuff, Modifier.weight(1f), onMyStuff)
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { (tab, iconLabel, onClick) ->
+                    MainBottomNavItem(iconLabel.first, iconLabel.second, tab != null && tab == selected, Modifier.weight(1f), onClick)
+                }
             }
-            MainBottomNavItem(NbrIcons.Library, "Canais", selected == MainTab.Channels, Modifier.weight(1f), onChannels)
-            MainBottomNavItem(NbrIcons.Settings, "Config", selected == MainTab.Settings, Modifier.weight(1f), onSettings)
         }
     }
 }
@@ -112,11 +165,11 @@ private fun MainBottomNavItem(
     onClick: () -> Unit
 ) {
     val content = if (selected) BrandColors.Accent else BrandColors.TextMuted
+    // O fundo da aba ativa é a pílula deslizante desenhada atrás (em MainBottomNav).
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(BrandShapes.Pill)
-            .background(if (selected) Color(0x2266D9FF) else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)

@@ -223,6 +223,9 @@ internal fun rememberLibraryGridState(): LibraryGridState {
 internal fun columnsForWidthDp(widthDp: Float): Int =
     (widthDp / GRID_TARGET_COL_DP).toInt().coerceIn(2, 6)
 internal val GRID_GAP = 12.dp
+// Celular, grid de 8pt (skill ui-ux-design-systems): margem da tela e espaço entre cards/blocos.
+internal val PHONE_SCREEN_MARGIN = 16.dp
+internal val PHONE_GRID_GAP = 16.dp
 // Quantos cards antes do fim o foco dispara o carregamento da próxima página.
 internal const val AUTO_LOAD_THRESHOLD = 10
 internal val CARD_TITLE_H = 56.dp

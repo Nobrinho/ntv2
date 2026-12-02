@@ -22,7 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,15 +74,45 @@ internal fun profileBrush(color: Int): Brush {
     return Brush.linearGradient(listOf(a, b))
 }
 
-/** Avatar: quadrado arredondado (raio 28% do lado) com degradê e inicial ou símbolo escuro. */
+/** Forma dos avatares: squircle (cantos G² contínuos) com raio de 28% do lado. */
+internal val AvatarShape = com.ntv2.app.core.ui.SquircleShape(0.28f)
+
+/**
+ * Avatar: squircle com degradê e inicial ou símbolo escuro, com luz tátil de 4 camadas:
+ * 1) brilho no topo (luz de cima pegando a borda), 2) lábio escuro embaixo (espessura), 3) sombra de
+ * contato curta e 4) brilho ambiente na cor do perfil (as duas últimas pela sombra colorida).
+ */
 @Composable
 internal fun ProfileAvatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
     val symbol = ProfileSymbols.firstOrNull { it.first == profile.symbol }?.second
+    val glow = ProfilePalette[profile.color.coerceIn(0, ProfilePalette.lastIndex)].first
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.28f))
-            .background(profileBrush(profile.color)),
+            // 3 + 4: contato + brilho ambiente colorido (cor da sombra no Android 9+; antes, sombra neutra).
+            .shadow(size * 0.12f, AvatarShape, ambientColor = glow.copy(alpha = 0.5f), spotColor = glow.copy(alpha = 0.7f))
+            .clip(AvatarShape)
+            .background(profileBrush(profile.color))
+            .drawWithContent {
+                drawContent()
+                val outline = AvatarShape.createOutline(this.size, layoutDirection, this)
+                val path = (outline as androidx.compose.ui.graphics.Outline.Generic).path
+                val rim = 1.5.dp.toPx()
+                // Luz de cima: leve clareamento até a metade.
+                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.5f to Color.Transparent))
+                // 1: brilho da borda superior (só a parte de cima do contorno acende).
+                drawPath(
+                    path,
+                    Brush.verticalGradient(0f to Color.White.copy(alpha = 0.55f), 0.35f to Color.Transparent),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = rim * 2)
+                )
+                // 2: lábio interno escuro embaixo.
+                drawPath(
+                    path,
+                    Brush.verticalGradient(0.65f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f)),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = rim * 2.6f)
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         if (symbol != null) {

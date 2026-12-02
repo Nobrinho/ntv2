@@ -121,9 +121,9 @@ internal fun MyStuffOverlay(
         if (confirmClear) {
             ConfirmDialog(
                 title = "Limpar histórico?",
-                message = "Isto remove todos os títulos do seu histórico neste aparelho. Sua Minha lista não é afetada.",
+                message = "Isto remove todos os títulos do seu histórico neste aparelho. Sua Minha lista não é afetada. Não dá para desfazer.",
                 icon = NbrIcons.Trash2,
-                confirmLabel = "Limpar",
+                confirmLabel = "Limpar histórico",
                 confirmIcon = NbrIcons.Trash2,
                 cancelLabel = "Cancelar",
                 cancelIcon = NbrIcons.X,

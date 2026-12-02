@@ -1,5 +1,10 @@
 package com.ntv2.app.feature.media.presentation
 
+import com.ntv2.app.core.ui.brandMeshBackdrop
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -470,11 +475,21 @@ fun MediaLibraryScreen(
     val libraryCovered = detailsMedia != null || searching || seriesDetails != null || showHistory || showMyStuff
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
+        // Fundo mesh da marca numa camada própria atrás de tudo: o movimento lento das luzes (só celular;
+        // parado na TV pelo custo no Fire TV) redesenha só esta camada, não a grade. Coberta por um overlay,
+        // sai da composição e a animação para.
+        if (!libraryCovered) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+                    .brandMeshBackdrop(animate = com.ntv2.app.core.ui.motionEnabled() && !useTvLayout)
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent { if (!libraryCovered) drawContent() }
-                .brandBackdrop(com.ntv2.app.core.ui.BrandBackdropKind.Minimal)
         ) {
             // Rail lateral de navegação (logo + ações), estilo TV.
             if (useTvLayout) {
@@ -516,17 +531,17 @@ fun MediaLibraryScreen(
             }
 
             // Conteúdo do canal ativo (grade plana de aspecto misto).
-            // Protótipo: celular com margem de 24 dp e 18 dp entre blocos; TV com 28 px → 14 dp.
-            // No celular a grade desce até o fundo e rola por trás da tab bar flutuante.
+            // Celular: grid de 8pt (skill ui-ux-design-systems), margem de 16 dp e 16 dp entre blocos;
+            // TV (protótipo): 28 px → 14 dp. No celular a grade desce até o fundo e rola por trás da tab bar.
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (useTvLayout) Modifier else Modifier.statusBarsPadding())
                     .then(
                         if (useTvLayout) Modifier.padding(horizontal = adaptive.tvSafeHorizontal, vertical = adaptive.tvSafeVertical)
-                        else Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp)
+                        else Modifier.padding(start = PHONE_SCREEN_MARGIN, end = PHONE_SCREEN_MARGIN, top = 8.dp)
                     ),
-                verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else 18.dp)
+                verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else PHONE_GRID_GAP)
             ) {
                 // Título "Biblioteca" + pílula do canal atual (o nome do canal antes era o título).
                 LibraryHeader(
@@ -579,6 +594,15 @@ fun MediaLibraryScreen(
                         openDetails(media)
                     }
                 }
+                // Play das fileiras (celular): filme toca direto, como o "Continuar" da aba Meu; série
+                // recomendada abre a tela da série (não há um único arquivo para tocar).
+                val playFromTrack: (MediaCardUi) -> Unit = { media ->
+                    if (media.mediaId.startsWith("series_")) openRecommendation(media) else {
+                        viewModel.onAction(MediaLibraryAction.VideoFocused(media.mediaId))
+                        viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)
+                        viewModel.onAction(MediaLibraryAction.OpenVideo(media))
+                    }
+                }
                 // As trilhas de personalização entram como CABEÇALHO da grade (rolam junto com os
                 // cards), para o D-pad descer da trilha para a grade e a grade nunca ser empurrada
                 // para fora da tela.
@@ -590,7 +614,7 @@ fun MediaLibraryScreen(
                     {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(bottom = if (useTvLayout) 0.dp else 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else 18.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else PHONE_GRID_GAP)
                         ) {
                             if (state.continueWatching.isNotEmpty()) {
                                 ContinueWatchingRow(
@@ -598,7 +622,8 @@ fun MediaLibraryScreen(
                                     showCovers = state.showCovers,
                                     useTvLayout = useTvLayout,
                                     onCardClick = openFromContinue,
-                                    focusRequesterFor = { id -> trackFocusRequesters.getOrPut("cw_$id") { FocusRequester() } }
+                                    focusRequesterFor = { id -> trackFocusRequesters.getOrPut("cw_$id") { FocusRequester() } },
+                                    onPlay = playFromTrack
                                 )
                             }
                             if (state.recommendations.isNotEmpty()) {
@@ -609,7 +634,8 @@ fun MediaLibraryScreen(
                                     useTvLayout = useTvLayout,
                                     onCardClick = openRecommendation,
                                     libraryStyle = true,
-                                    focusRequesterFor = { id -> trackFocusRequesters.getOrPut("rec_$id") { FocusRequester() } }
+                                    focusRequesterFor = { id -> trackFocusRequesters.getOrPut("rec_$id") { FocusRequester() } },
+                                    onPlay = playFromTrack
                                 )
                             }
                             if (state.items.isNotEmpty()) {
@@ -619,14 +645,14 @@ fun MediaLibraryScreen(
                     }
                 }
 
-                // Grade: na TV mantém a folga para o foco crescer; no celular segue a margem do protótipo
-                // (gaps 10/14) e reserva embaixo o espaço da tab bar, rolando por trás dela.
+                // Grade: na TV mantém a folga para o foco crescer; no celular segue o grid de 8pt
+                // (16 entre colunas e linhas) e reserva embaixo o espaço da tab bar, rolando por trás dela.
                 val navReserve = if (useTvLayout) 0.dp else com.ntv2.app.core.ui.mainBottomNavReserve()
                 // TV: folga maior embaixo para o "Carregar mais" (44 dp + anel de foco) não ser cortado.
                 val gridPadding = if (useTvLayout) PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 32.dp)
                     else PaddingValues(top = 0.dp, bottom = navReserve + 12.dp)
-                val gridHGap = if (useTvLayout) GRID_GAP else 10.dp
-                val gridVGap = if (useTvLayout) GRID_GAP else 14.dp
+                val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
+                val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridContent: @Composable () -> Unit = {
                 if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
                     LazySeriesGrid(
@@ -770,15 +796,47 @@ fun MediaLibraryScreen(
                     }
                 }
                 }
+                // Atualizando (puxar no celular / "Atualizar" no rail da TV): thinking bar neon no topo da grade.
+                val motionOn = com.ntv2.app.core.ui.motionEnabled()
+                val refreshBar: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isRefreshing,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.In)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Out)),
+                        modifier = Modifier.align(Alignment.TopCenter).offset(y = (-12).dp).zIndex(1f)
+                    ) { com.ntv2.app.core.ui.ThinkingBar(animate = motionOn) }
+                }
                 if (useTvLayout) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { gridContent() }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { gridContent(); refreshBar() }
                 } else {
-                    // Celular: atualizar a listagem puxando a tela para baixo.
+                    // Celular: atualizar a listagem puxando a tela para baixo. Enquanto atualiza, a thinking
+                    // bar substitui o spinner; ao puxar, a seta padrão continua indicando o gesto.
+                    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+                    // Ao terminar, o indicador do Material volta subindo e piscava um círculo cinza: fica
+                    // escondido desde o início da atualização até ter recolhido por completo.
+                    var hideIndicator by remember { mutableStateOf(false) }
+                    LaunchedEffect(state.isRefreshing) {
+                        if (state.isRefreshing) hideIndicator = true
+                        else if (hideIndicator) {
+                            androidx.compose.runtime.snapshotFlow { pullState.distanceFraction }.first { it <= 0.01f }
+                            hideIndicator = false
+                        }
+                    }
                     PullToRefreshBox(
                         isRefreshing = state.isRefreshing,
                         onRefresh = { viewModel.onAction(MediaLibraryAction.Refresh) },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                    ) { gridContent() }
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = pullState,
+                        indicator = {
+                            if (!state.isRefreshing && !hideIndicator) {
+                                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                                    state = pullState,
+                                    isRefreshing = false,
+                                    modifier = Modifier.align(Alignment.TopCenter)
+                                )
+                            }
+                        }
+                    ) { gridContent(); refreshBar() }
                 }
             }
         }

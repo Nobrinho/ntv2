@@ -446,7 +446,7 @@ fun SettingsScreen(
                 title = "Sair da conta?",
                 message = "Você será desconectado deste dispositivo.",
                 icon = NbrIcons.LogOut,
-                confirmLabel = "Sair",
+                confirmLabel = "Sair da conta",
                 confirmIcon = NbrIcons.LogOut,
                 cancelLabel = "Cancelar",
                 cancelIcon = NbrIcons.X,

@@ -162,6 +162,28 @@ fun AppNavHost(
     // Quando cai a sessão estando numa tela autenticada, volta ao Login (o aviso é exibido lá).
     // Mantém os canais escolhidos: ao relogar, o usuário retorna direto à biblioteca.
     val currentRoute = currentEntry?.destination?.route
+
+    // O splash só some quando o que vem por trás está pronto: logado → saiu do Login e, na Biblioteca,
+    // a 1ª página já carregou (sem esqueleto) e o "Quem está assistindo?" já foi aberto por baixo.
+    // Deslogado → o Login aparece no tempo normal da intro. Teto de espera para nunca prender o app.
+    var libraryReady by remember { mutableStateOf(false) }
+    var splashWaitsForLibrary by remember { mutableStateOf<Boolean?>(null) }
+    var splashWaitExpired by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        splashWaitsForLibrary = runCatching { appContainer.authSessionStore.session.first().isLoggedIn }
+            .getOrDefault(false)
+    }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(SPLASH_MAX_WAIT_MS)
+        splashWaitExpired = true
+    }
+    val splashReady = splashWaitExpired || when (splashWaitsForLibrary) {
+        null -> false
+        false -> true
+        true -> currentRoute != null && currentRoute != RoutePath.LOGIN &&
+            (currentRoute != RoutePath.MEDIA_LIBRARY || libraryReady)
+    }
+
     LaunchedEffect(authUi.sessionExpired, currentRoute) {
         if (authUi.sessionExpired && currentRoute != null &&
             currentRoute != RoutePath.LOGIN && !loggingOut
@@ -188,8 +210,9 @@ fun AppNavHost(
   var profilePickedThisRun by rememberSaveable { mutableStateOf(false) }
   val activeProfileId by profileStore.activeId.collectAsStateWithLifecycle()
   val profileList by profileStore.profiles.collectAsStateWithLifecycle()
-  LaunchedEffect(currentRoute, showSplash, showOnboarding) {
-      if (!profilePickedThisRun && currentRoute == RoutePath.MEDIA_LIBRARY && !showSplash && !showOnboarding) {
+  // Abre já por baixo do splash: quando ele some, revela direto o seletor (e não a grade antes dele).
+  LaunchedEffect(currentRoute, showOnboarding) {
+      if (!profilePickedThisRun && currentRoute == RoutePath.MEDIA_LIBRARY && !showOnboarding) {
           profilePickedThisRun = true
           if (profileStore.profiles.value.size > 1) {
               profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Picker
@@ -225,8 +248,9 @@ fun AppNavHost(
   val dialogHasFocus = rootHasFocus && !navHasFocus && !profileHasFocus
   // Abre já com o 1º perfil focado e recupera o foco se a tela de baixo o tomar ao carregar.
   // (Aberta por toque, o pedido é recusado; a 1ª tecla entrega o foco via initialKeyFocus.)
-  androidx.compose.runtime.LaunchedEffect(profileScreen != null, profileHasFocus) {
-      if (profileScreen == null || profileHasFocus) return@LaunchedEffect
+  // Com o splash por cima, o foco fica com ele (as teclas não podem escolher um perfil invisível).
+  androidx.compose.runtime.LaunchedEffect(profileScreen != null, profileHasFocus, showSplash) {
+      if (profileScreen == null || profileHasFocus || showSplash) return@LaunchedEffect
       repeat(10) {
           kotlinx.coroutines.delay(80)
           if (profileHasFocus) return@LaunchedEffect
@@ -364,6 +388,11 @@ fun AppNavHost(
                     }
                 )
             )
+            // Sinal para o splash: a 1ª página da grade já saiu do esqueleto.
+            LaunchedEffect(mediaViewModel) {
+                mediaViewModel.uiState.first { !it.isLoading }
+                libraryReady = true
+            }
             MediaLibraryScreen(
                 viewModel = mediaViewModel,
                 openChannelPickerRequest = openChannelPickerRequest,
@@ -556,6 +585,8 @@ fun AppNavHost(
 
    }
 
+    // A pilha também dentro dos perfis: telas internas (ex.: o teclado do PIN) registram o próprio item inicial.
+    androidx.compose.runtime.CompositionLocalProvider(com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack) {
     com.ntv2.app.feature.profiles.presentation.ProfilesHost(
         store = profileStore,
         screen = profileScreen,
@@ -568,6 +599,7 @@ fun AppNavHost(
             if (next == null) focusRestoreSignal++
         }
     )
+    }
 
     // Aparelho bloqueado pelo administrador (403 BLOCKED): avisa uma vez por execução. Os detalhes e o
     // identificador para suporte ficam em Configurações > Minha conta.
@@ -579,13 +611,13 @@ fun AppNavHost(
             message = "O administrador bloqueou este aparelho: busca, sincronização e denúncias estão pausadas. " +
                 "Veja o identificador para suporte em Configurações > Minha conta.",
             icon = com.ntv2.app.core.ui.icons.NbrIcons.TriangleAlert,
+            // Aviso informativo: um botão só ("Fechar" fazia a mesma coisa) e sem estilo destrutivo.
             confirmLabel = "Entendi",
             confirmIcon = com.ntv2.app.core.ui.icons.NbrIcons.ShieldCheck,
-            cancelLabel = "Fechar",
-            cancelIcon = com.ntv2.app.core.ui.icons.NbrIcons.X,
+            cancelLabel = null,
+            cancelIcon = null,
             onConfirm = { blockedNoticeSeen = true },
-            onDismiss = { blockedNoticeSeen = true },
-            destructive = true
+            onDismiss = { blockedNoticeSeen = true }
         )
     }
 
@@ -606,19 +638,19 @@ fun AppNavHost(
 
     // Intro de marca por cima de tudo, enquanto o app carrega por trás.
     if (showSplash) {
-        SplashScreen(onFinished = { showSplash = false })
+        SplashScreen(ready = splashReady, onFinished = { showSplash = false })
     }
 
     if (showExitDialog) {
+        // Fechar não perde nada (a sessão continua): confirmação comum, sem o vermelho de ação destrutiva.
         ConfirmDialog(
-            title = "Deseja fechar o aplicativo?",
+            title = "Fechar o NBR Play?",
             message = null,
             icon = NbrIcons.LogOut,
-            confirmLabel = "Sim, sair",
+            confirmLabel = "Fechar app",
             confirmIcon = NbrIcons.LogOut,
-            cancelLabel = "Não",
+            cancelLabel = "Cancelar",
             cancelIcon = NbrIcons.X,
-            destructive = true,
             onConfirm = { (context as? Activity)?.finish() },
             onDismiss = { showExitDialog = false; focusRestoreSignal++ }
         )
@@ -640,8 +672,9 @@ fun AppNavHost(
             icon = NbrIcons.Download,
             confirmLabel = "Baixar atualização",
             confirmIcon = NbrIcons.Download,
-            cancelLabel = if (updateState.mandatory) "Atualização necessária" else "Agora não",
-            cancelIcon = NbrIcons.X,
+            // Obrigatória: não há como recusar, então sem o 2º botão (antes repetia o título e não fazia nada).
+            cancelLabel = if (updateState.mandatory) null else "Agora não",
+            cancelIcon = if (updateState.mandatory) null else NbrIcons.X,
             onConfirm = {
                 dismissedUpdatePromptVersion = null
                 updateViewModel.startDownload()
@@ -683,6 +716,9 @@ fun AppNavHost(
     }
   }
 }
+
+/** Espera máxima do splash pelo carregamento (conta desde a abertura, intro incluída). */
+private const val SPLASH_MAX_WAIT_MS = 8_000L
 
 @Composable
 private fun LogoutOverlay() {

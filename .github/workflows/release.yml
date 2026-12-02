@@ -131,7 +131,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APK_NAME: ${{ steps.metadata.outputs.apk_name }}
-        run: gh release create "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json --generate-notes --verify-tag
+        # Reexecutável: se a Release desta tag já existe (ex.: o deploy do Pages falhou e o job foi
+        # rodado de novo), só substitui os arquivos em vez de falhar com "release already exists".
+        run: |
+          if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json --clobber
+          else
+            gh release create "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json --generate-notes --verify-tag
+          fi
 
       - name: Validar arquivo publicado
         env:

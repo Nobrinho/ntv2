@@ -175,12 +175,21 @@ fun MediaLibraryScreen(
     var pickerFromRail by remember { mutableStateOf(false) }
     val restoreSignal = LocalFocusRestoreSignal.current
 
+    // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
+    // como na grade paginada (card sem duração conhecida fica). O foco usa sempre a grade exibida.
+    val unified = state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL && state.catalogChannel && state.homeGrid.isNotEmpty()
+    val homeItems = remember(state.homeGrid, state.minDurationMinutes) {
+        val min = state.minDurationMinutes * 60
+        state.homeGrid.filter { it.durationSeconds <= 0 || it.durationSeconds >= min }
+    }
+    val gridItems = if (unified) homeItems else state.items
+
     // Poda o mapa de FocusRequester quando a lista encolhe/troca (canal novo, teto de cards): sem
     // isto ele só crescia durante a sessão. Cards ainda na lista mantêm o mesmo requester.
-    LaunchedEffect(state.items, state.series) {
-        if (cardFocusRequesters.size > state.items.size + state.series.size + 64) {
-            val alive = HashSet<String>(state.items.size + state.series.size)
-            state.items.mapTo(alive) { it.mediaId }
+    LaunchedEffect(gridItems, state.series) {
+        if (cardFocusRequesters.size > gridItems.size + state.series.size + 64) {
+            val alive = HashSet<String>(gridItems.size + state.series.size)
+            gridItems.mapTo(alive) { it.mediaId }
             state.series.mapTo(alive) { "series_${it.tmdbId}" }
             cardFocusRequesters.keys.retainAll(alive)
         }
@@ -189,7 +198,7 @@ fun MediaLibraryScreen(
     // Devolve o foco a um card (rola até ele se preciso); sem cards, vai para a barra de ações.
     fun focusCard(mediaId: String?) {
         scope.launch {
-            val items = state.items
+            val items = gridItems
             val id = mediaId?.takeIf { wanted -> items.any { it.mediaId == wanted } }
                 ?: items.firstOrNull()?.mediaId
             val index = items.indexOfFirst { it.mediaId == id }
@@ -386,7 +395,7 @@ fun MediaLibraryScreen(
         if (!switched) return@LaunchedEffect // 1ª carga da tela: mantém o foco inicial padrão.
         runCatching { gridState.scrollToItem(0) }
         withFrameNanos { }
-        state.items.firstOrNull()?.mediaId?.let { first ->
+        gridItems.firstOrNull()?.mediaId?.let { first ->
             cardFocusRequesters[first]?.let { runCatching { it.requestFocus() } }
         }
     }
@@ -415,7 +424,7 @@ fun MediaLibraryScreen(
             return@LaunchedEffect
         }
         val mediaId = state.lastFocusedMediaId ?: return@LaunchedEffect
-        val index = state.items.indexOfFirst { it.mediaId == mediaId }
+        val index = gridItems.indexOfFirst { it.mediaId == mediaId }
         if (index < 0) return@LaunchedEffect // card de outro canal: o requester está desanexado
         gridState.scrollToItem(index)
         withFrameNanos { }
@@ -436,7 +445,7 @@ fun MediaLibraryScreen(
             return@LaunchedEffect
         }
         val media = state.returnToDetailsMedia?.takeIf { it.mediaId == mediaId }
-            ?: state.items.firstOrNull { it.mediaId == mediaId }
+            ?: gridItems.firstOrNull { it.mediaId == mediaId }
             ?: return@LaunchedEffect
         detailsMedia = media
     }
@@ -515,7 +524,7 @@ fun MediaLibraryScreen(
                             scope.launch {
                                 runCatching { gridState.scrollToItem(0) }
                                 withFrameNanos { }
-                                state.items.firstOrNull()?.mediaId?.let { first ->
+                                gridItems.firstOrNull()?.mediaId?.let { first ->
                                     runCatching { cardFocusRequesters[first]?.requestFocus() }
                                 }
                             }
@@ -639,7 +648,7 @@ fun MediaLibraryScreen(
                                     onPlay = playFromTrack
                                 )
                             }
-                            if (state.items.isNotEmpty()) {
+                            if (gridItems.isNotEmpty()) {
                                 LibrarySectionTitle("Todos os títulos", useTvLayout)
                             }
                         }
@@ -654,14 +663,6 @@ fun MediaLibraryScreen(
                     else PaddingValues(top = 0.dp, bottom = navReserve + 12.dp)
                 val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
-                // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
-                // como na grade paginada (card sem duração conhecida fica).
-                val unified = state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL && state.catalogChannel && state.homeGrid.isNotEmpty()
-                val homeItems = remember(state.homeGrid, state.minDurationMinutes) {
-                    val min = state.minDurationMinutes * 60
-                    state.homeGrid.filter { it.durationSeconds <= 0 || it.durationSeconds >= min }
-                }
-                val gridItems = if (unified) homeItems else state.items
                 val gridContent: @Composable () -> Unit = {
                 if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
                     LazySeriesGrid(
@@ -1151,7 +1152,12 @@ fun MediaLibraryScreen(
                 onClose = {
                     openSeriesTmdbId = -1L
                     viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
-                    if (seriesFromSearch) searching = true else focusSeriesCard(lastFocusedSeriesId)
+                    when {
+                        seriesFromSearch -> searching = true
+                        // Na grade única o card da série está na grade comum.
+                        unified -> focusCard(lastFocusedSeriesId)
+                        else -> focusSeriesCard(lastFocusedSeriesId)
+                    }
                 }
             )
         }

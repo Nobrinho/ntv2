@@ -339,9 +339,14 @@ fun MediaLibraryScreen(
     LaunchedEffect(heroShown) {
         if (!heroShown || heroAutoFocused) return@LaunchedEffect
         heroAutoFocused = true
-        withFrameNanos { }
-        withFrameNanos { }
-        runCatching { heroFocus.requestFocus() }
+        // O destaque entra quando o índice carrega, depois do foco de entrada (rail), e a grade ainda
+        // se reorganiza nos quadros seguintes (o foco volta ao rail). Mantém o foco nele por ~1 s,
+        // parando se o usuário já foi para um card.
+        repeat(60) {
+            withFrameNanos { }
+            if (!focusInRail[0] && lastFocusedCard[0] != null) return@LaunchedEffect
+            if (!heroFocused) runCatching { heroFocus.requestFocus() }
+        }
     }
 
     LaunchedEffect(restoreSignal) {

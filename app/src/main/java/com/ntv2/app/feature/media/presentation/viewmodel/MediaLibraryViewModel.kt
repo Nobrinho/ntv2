@@ -1985,6 +1985,7 @@ class MediaLibraryViewModel(
             logoPath = logoPath ?: logoFallback,
             backdropPath = backdropPath,
             year = year,
-            ageRating = ageRating
+            ageRating = ageRating,
+            genres = genres?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         )
 }

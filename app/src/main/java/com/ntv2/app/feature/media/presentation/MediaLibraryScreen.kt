@@ -708,7 +708,9 @@ fun MediaLibraryScreen(
                                     onPlay = playFromTrack
                                 )
                             })
-                            if (state.recommendations.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}rec", "rowPoster") {
+                            // "Recomendados" sai quando há destaque (as recomendações viram o destaque); em canal
+                            // sem índice (sem destaque) a tela continua como antes.
+                            if (hero.isEmpty() && state.recommendations.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}rec", "rowPoster") {
                                 PosterTrackRow(
                                     label = "Recomendados para você",
                                     items = state.recommendations,

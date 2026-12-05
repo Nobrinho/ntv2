@@ -179,6 +179,9 @@ fun MediaLibraryScreen(
     val heroFocus = remember { FocusRequester() }
     var heroFocused by remember { mutableStateOf(false) }
     var heroAutoFocused by rememberSaveable { mutableStateOf(false) }
+    // Assistir pelo destaque: o player volta pelos Detalhes, e a Biblioteca sai da composição nesse meio
+    // tempo (o detailsReturnTrack se perde). Ao fechar os Detalhes, o foco volta ao destaque.
+    var heroReturn by rememberSaveable { mutableStateOf(false) }
     var heroShown by remember { mutableStateOf(false) }
 
     // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
@@ -239,6 +242,16 @@ fun MediaLibraryScreen(
     fun headerBlockIndex(trackKey: String): Int {
         val wanted = GRID_BLOCK_PREFIX + trackKey.substringBefore('_')
         return currentHeaderKeys.indexOf(wanted).coerceAtLeast(0)
+    }
+
+    fun focusHero() {
+        scope.launch {
+            runCatching { gridState.scrollToItem(0) }
+            repeat(6) {
+                withFrameNanos { }
+                if (runCatching { heroFocus.requestFocus() }.isSuccess) return@launch
+            }
+        }
     }
 
     fun focusTrackCard(trackKey: String, mediaId: String) {
@@ -685,7 +698,7 @@ fun MediaLibraryScreen(
                 // Um bloco por trilha (item próprio da grade), em vez de um cabeçalho único.
                 val headerBlocks: List<GridBlock> = if (!hasTracks) emptyList() else buildList {
                             if (hero.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}hero", "hero") {
-                                val heroPlay: (MediaCardUi) -> Unit = { m -> if (m.isSeries) openFromTrack("hero", m) else playFromTrack(m) }
+                                val heroPlay: (MediaCardUi) -> Unit = { m -> if (m.isSeries) openFromTrack("hero", m) else { heroReturn = true; playFromTrack(m) } }
                                 if (useTvLayout) HomeHeroTv(
                                     items = hero,
                                     touch = !navRail,
@@ -1047,6 +1060,7 @@ fun MediaLibraryScreen(
                     when {
                         searchReturnMediaId != null -> searching = true
                         myListReturnMediaId != null -> showHistory = true
+                        heroReturn || track?.startsWith("hero_") == true -> { heroReturn = false; focusHero() }
                         track != null -> focusTrackCard(track, media.mediaId)
                         else -> focusCard(media.mediaId)
                     }

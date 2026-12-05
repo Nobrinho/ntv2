@@ -10,6 +10,9 @@ import java.text.Normalizer
  * (Animação, Família, Infantil). Sem gênero conhecido: não passa — no perfil infantil, na dúvida, esconde.
  */
 object KidsFilter {
+    // Compilados uma vez: o filtro roda para o catálogo inteiro a cada atualização da tela.
+    private val DIGITS = Regex("""(\d{1,2})""")
+    private val MARKS = Regex("\\p{Mn}+")
     private val KIDS_GENRES = setOf("animacao", "familia", "infantil", "kids", "animation", "family")
 
     fun allows(genres: String?, ageRating: String?, maxRating: Int): Boolean {
@@ -25,9 +28,9 @@ object KidsFilter {
         val text = raw?.trim()?.uppercase() ?: return null
         if (text.isEmpty()) return null
         if (text == "L" || text.startsWith("LIVRE") || text == "ER" || text == "AL") return 0
-        return Regex("""(\d{1,2})""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+        return DIGITS.find(text)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     private fun normalize(s: String): String =
-        Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
 }

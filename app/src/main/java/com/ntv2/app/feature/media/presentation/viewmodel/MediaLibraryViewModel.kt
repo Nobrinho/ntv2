@@ -147,8 +147,8 @@ class MediaLibraryViewModel(
             sections = sections,
             items = sections.flatMap { it.items },
             series = state.series.filter(::okSeries),
-            homeGrid = state.homeGrid.filter { card ->
-                val (genres, rating) = homeMeta[card.mediaId] ?: return@filter ok(card)
+            homeGrid = kidsHomeGrid(state.homeGrid, max) { card ->
+                val (genres, rating) = homeMeta[card.mediaId] ?: return@kidsHomeGrid ok(card)
                 com.ntv2.app.feature.media.domain.KidsFilter.allows(genres, rating, max)
             },
             continueWatching = state.continueWatching.filter(::ok),
@@ -158,6 +158,19 @@ class MediaLibraryViewModel(
             searchResults = state.searchResults.filter(::ok),
             searchSeries = state.searchSeries.filter(::okSeries)
         )
+    }
+
+    // Grade única filtrada para o perfil infantil: o combine roda a cada atualização da tela (até por
+    // card focado) e refiltrava o catálogo inteiro no thread principal. Refaz só se a grade ou o limite mudar.
+    private var kidsGridCache: Triple<List<com.ntv2.app.feature.media.presentation.state.MediaCardUi>, Int, List<com.ntv2.app.feature.media.presentation.state.MediaCardUi>>? = null
+
+    private inline fun kidsHomeGrid(
+        grid: List<com.ntv2.app.feature.media.presentation.state.MediaCardUi>,
+        max: Int,
+        allows: (com.ntv2.app.feature.media.presentation.state.MediaCardUi) -> Boolean
+    ): List<com.ntv2.app.feature.media.presentation.state.MediaCardUi> {
+        kidsGridCache?.let { (g, m, r) -> if (g === grid && m == max) return r }
+        return grid.filter(allows).also { kidsGridCache = Triple(grid, max, it) }
     }
 
     /** Gêneros e classificação dos cards da grade única (o cache de detalhes tem teto de 1.000). */

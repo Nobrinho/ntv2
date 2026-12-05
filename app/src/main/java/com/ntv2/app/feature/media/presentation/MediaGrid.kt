@@ -766,9 +766,10 @@ private fun LibraryTabChip(label: String, active: Boolean, onClick: () -> Unit) 
         modifier = Modifier
             .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
             .focusZoom(focus)
             .clip(shape)
+            // Depois do clip: o efeito de toque segue a pílula, não o retângulo.
+            .clickable(onClick = onClick)
             .background(if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.Fill)
             .focusRing(focus, 16.dp, if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.BorderSubtle)
             .height(32.dp)

@@ -156,9 +156,9 @@ fun RailButton(
                 .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
                 .clip(RailTileShape)
                 .background(background)
-                // Foco sobre o CTA: borda azul para não "sumir" o realce de foco.
+                // Aro de foco no próprio item (como nos cards e botões dos detalhes).
                 .then(
-                    if (cta && focused && !gliding) Modifier.border(2.dp, com.ntv2.app.core.ui.BrandColors.Accent, RailTileShape)
+                    if (focused && !gliding) Modifier.border(3.dp, com.ntv2.app.core.ui.BrandColors.Accent, RailTileShape)
                     else Modifier
                 ),
             contentAlignment = Alignment.Center
@@ -198,8 +198,21 @@ fun NavRail(
     // "Minha lista" (com o Histórico em outra aba): só aparece quando a tela fornece a ação (Biblioteca).
     onMyList: (() -> Unit)? = null
 ) {
-    RailColumn(enterFocus = firstItemFocus?.let { f -> { f } }) {
-        RailButton(icon = NbrIcons.House, label = "Início", highlighted = homeActive, onClick = onHome)
+    // Ao entrar no rail pelo D-pad o foco cai no item da tela atual (Início na Biblioteca).
+    val homeFocus = remember { FocusRequester() }
+    val enter: (() -> FocusRequester?)? = when {
+        homeActive -> { { homeFocus } }
+        firstItemFocus != null -> { { firstItemFocus } }
+        else -> null
+    }
+    RailColumn(enterFocus = enter) {
+        RailButton(
+            icon = NbrIcons.House,
+            label = "Início",
+            highlighted = homeActive,
+            modifier = Modifier.focusRequester(homeFocus),
+            onClick = onHome
+        )
         RailButton(
             icon = NbrIcons.Search,
             label = "Busca",

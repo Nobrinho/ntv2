@@ -98,6 +98,9 @@ class MediaLibraryViewModel(
     private var watchedIds: Set<String> = emptySet()
     /** Banners já achados no índice (o histórico reemite a cada gravação; não procurar de novo). */
     private val knownBackdrops = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Capa horizontal oficial (thumb) e logo do Continuar, achados no índice (o histórico não guarda). */
+    private val knownThumbs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val knownLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** mediaIds em que o logo já foi procurado NO ÍNDICE JÁ CARREGADO (achado ou não): a tela de
      *  Detalhes recompõe várias vezes e a procura varre os resumos do canal. Só entra aqui quando o
@@ -1672,26 +1675,37 @@ class MediaLibraryViewModel(
             fileId = 0,
             progress = progress,
             backdropPath = knownBackdrops[mediaId]
-                ?: mediaDetailsCache.get(mediaId)?.backdropPath?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w500") }
+                ?: mediaDetailsCache.get(mediaId)?.backdropPath?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w500") },
+            thumbPath = knownThumbs[mediaId],
+            logoPath = knownLogos[mediaId] ?: mediaDetailsCache.get(mediaId)?.logoPath
         )
     }
 
     /** O histórico não guarda o banner: busca no índice local os que não estão no cache de detalhes. */
     private fun enrichContinueBackdrops(cards: List<MediaCardUi>) {
         val idx = searchIndexRepository ?: return
-        val missing = cards.filter { it.backdropPath == null }
+        // Capa do Continuar: thumb oficial (já com o título) > backdrop + logo > frame > pôster.
+        val missing = cards.filter { it.thumbPath == null && (it.backdropPath == null || it.logoPath == null) }
         if (missing.isEmpty()) return
         viewModelScope.launch {
-            val found = HashMap<String, String>()
+            var changed = false
             for (c in missing) {
                 val messageId = c.mediaId.substringAfterLast('_').toLongOrNull() ?: continue
-                val url = runCatching { idx.movieByMessage(c.channelId, messageId) }.getOrNull()?.backdropUrl ?: continue
-                found[c.mediaId] = com.ntv2.app.core.ui.tmdbAtWidth(url, "w500")
-                knownBackdrops[c.mediaId] = found.getValue(c.mediaId)
+                val m = runCatching { idx.movieByMessage(c.channelId, messageId) }.getOrNull() ?: continue
+                m.backdropUrl?.let { knownBackdrops[c.mediaId] = com.ntv2.app.core.ui.tmdbAtWidth(it, "w500") }
+                m.thumbUrl?.let { knownThumbs[c.mediaId] = it }
+                m.logoUrl?.let { knownLogos[c.mediaId] = com.ntv2.app.core.ui.tmdbAtWidth(it, "w300") }
+                changed = true
             }
-            if (found.isEmpty()) return@launch
+            if (!changed) return@launch
             _uiState.update { s ->
-                s.copy(continueWatching = s.continueWatching.map { c -> found[c.mediaId]?.let { c.copy(backdropPath = it) } ?: c })
+                s.copy(continueWatching = s.continueWatching.map { c ->
+                    c.copy(
+                        backdropPath = c.backdropPath ?: knownBackdrops[c.mediaId],
+                        thumbPath = c.thumbPath ?: knownThumbs[c.mediaId],
+                        logoPath = c.logoPath ?: knownLogos[c.mediaId]
+                    )
+                })
             }
         }
     }

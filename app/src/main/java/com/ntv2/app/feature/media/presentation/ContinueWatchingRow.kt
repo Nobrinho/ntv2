@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,8 +140,10 @@ private fun ContinueCard(
     var focused by remember { mutableStateOf(false) }
     val gliding = glideActive()
     val shape = if (useTvLayout) RoundedCornerShape(10.dp) else BrandShapes.Md
-    // Card horizontal (16:9): banner > frame do vídeo > pôster (retrato, só como último recurso).
-    val cover = media.backdropPath ?: media.thumbnailPath ?: media.posterPath
+    // Card horizontal (16:9): capa oficial (thumb, já com o título) > banner + logo desenhado > frame do
+    // vídeo > pôster (retrato, só como último recurso).
+    val cover = media.thumbPath ?: media.backdropPath ?: media.thumbnailPath ?: media.posterPath
+    val drawLogo = media.thumbPath == null && media.backdropPath != null && media.logoPath != null
     Column(modifier = modifier.width(width), verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
         Box(
             modifier = Modifier
@@ -171,6 +174,20 @@ private fun ContinueCard(
                     .fillMaxSize()
                     .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xB3000000)))
             )
+            // Banner sem título: logo do filme no canto inferior esquerdo (máx 50% × 30% do card).
+            if (showCovers && drawLogo) {
+                AsyncImage(
+                    model = media.logoPath,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomStart,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 8.dp, bottom = 10.dp)
+                        .fillMaxWidth(0.5f)
+                        .fillMaxHeight(0.3f)
+                )
+            }
             // Botão de play ao focar.
             if (focused) {
                 Box(

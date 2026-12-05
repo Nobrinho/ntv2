@@ -25,12 +25,12 @@ object PlayerPip {
     fun update(activity: Activity?, armed: Boolean, videoWidth: Int, videoHeight: Int) {
         this.armed = armed
         if (videoWidth > 0 && videoHeight > 0) aspect = clampAspect(videoWidth, videoHeight)
-        if (activity == null || !isSupported(activity)) return
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isSupported(activity)) return
         runCatching { activity.setPictureInPictureParams(params(autoEnter = armed)) }
     }
 
     fun enter(activity: Activity?): Boolean {
-        if (activity == null || !isSupported(activity)) return false
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isSupported(activity)) return false
         return runCatching { activity.enterPictureInPictureMode(params(autoEnter = armed)) }.getOrDefault(false)
     }
 

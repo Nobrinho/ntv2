@@ -139,7 +139,7 @@ fun MainBottomNav(
             if (selectedIndex >= 0) {
                 Box(
                     Modifier
-                        .offset(x = pillX)
+                        .offset { androidx.compose.ui.unit.IntOffset(pillX.roundToPx(), 0) }
                         .width(itemWidth)
                         .fillMaxHeight()
                         .clip(BrandShapes.Pill)

@@ -153,16 +153,25 @@ class RealTdlibGateway(
      */
     private fun registerNetworkCallback() {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = refreshNetwork()
+            override fun onLost(network: android.net.Network) {
+                // Na troca de rede (Wi-Fi → cabo) o onLost da antiga pode chegar depois do onAvailable
+                // da nova: só avisa "sem rede" se não houver outra ativa.
+                if (cm.activeNetwork == null) client?.send(TdApi.SetNetworkType(TdApi.NetworkTypeNone()), null)
+                else refreshNetwork()
+            }
+        }
         runCatching {
-            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) = refreshNetwork()
-                override fun onLost(network: android.net.Network) {
-                    // Na troca de rede (Wi-Fi → cabo) o onLost da antiga pode chegar depois do onAvailable
-                    // da nova: só avisa "sem rede" se não houver outra ativa.
-                    if (cm.activeNetwork == null) client?.send(TdApi.SetNetworkType(TdApi.NetworkTypeNone()), null)
-                    else refreshNetwork()
-                }
-            })
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(callback)
+            } else {
+                // Android 6 não tem registerDefaultNetworkCallback: escuta qualquer rede com internet.
+                val request = android.net.NetworkRequest.Builder()
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(request, callback)
+            }
         }.onFailure { Log.w(TAG, "Sem callback de rede", it) }
     }
 

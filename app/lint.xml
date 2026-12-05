@@ -4,4 +4,9 @@
     <issue id="LintError">
         <ignore path="src/main/java/org/drinkless/tdlib/TdApi.java" />
     </issue>
+    <!-- ic_nbr_*.xml são a fonte do NbrIcons.kt (tools/icones/vd2kt.py), não usados como R.drawable;
+         o shrinkResources da release já os tira do APK. -->
+    <issue id="UnusedResources">
+        <ignore path="src/main/res/drawable/ic_nbr_*.xml" />
+    </issue>
 </lint>

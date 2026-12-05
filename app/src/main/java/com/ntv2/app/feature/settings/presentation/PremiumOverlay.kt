@@ -359,7 +359,8 @@ private fun PixPayment(
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }.getOrNull()
     }
-    val days = repository.status.value?.plans?.firstOrNull { it.name == charge.planName }?.days
+    val status by repository.status.collectAsStateWithLifecycle()
+    val days = status?.plans?.firstOrNull { it.name == charge.planName }?.days
 
     // Confere a cada 5 s (o servidor consulta o Mercado Pago); para quando aprova ou vence.
     LaunchedEffect(charge.paymentId, checkTick) {
@@ -382,7 +383,7 @@ private fun PixPayment(
     when (state) {
         PaymentState.APPROVED -> {
             // 33: selo 112 (verde@15%, borda verde), título 26/800 e texto 14 text-2 centralizados.
-            val until = repository.status.value?.premiumUntilMs?.let { formatDate(it) }
+            val until = status?.premiumUntilMs?.let { formatDate(it) }
             val badge = if (tv) 64.dp else 112.dp
             Box(
                 Modifier.size(badge).clip(CircleShape).background(BrandColors.Success.copy(alpha = 0.15f))

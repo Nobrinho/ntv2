@@ -259,7 +259,6 @@ fun TrailerFullscreen(
                         isClickable = false
                         isLongClickable = false
                         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                        setOnTouchListener { _, _ -> false }
                         setBackgroundColor(AndroidColor.BLACK)
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false

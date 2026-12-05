@@ -643,13 +643,13 @@ internal fun PortraitControlsOverlay(
                     { onOpenNetwork(); onInteract() },
                     active = connectionReady
                 )
-                    PortraitTopIcon(
-                        NbrIcons.Captions,
-                        "Legenda",
-                        { onToggleSubtitle(); onInteract() },
-                        enabled = tracks.subtitles.isNotEmpty(),
-                        active = tracks.subtitles.any { it.isSelected }
-                    )
+                PortraitTopIcon(
+                    NbrIcons.Captions,
+                    "Legenda",
+                    { onToggleSubtitle(); onInteract() },
+                    enabled = tracks.subtitles.isNotEmpty(),
+                    active = tracks.subtitles.any { it.isSelected }
+                )
                 // Velocidade (1x) removida temporariamente: função ainda não implementada.
                 PortraitTopIcon(
                     NbrIcons.Settings,

@@ -370,7 +370,7 @@ private fun ProfileCell(p: Profile, size: androidx.compose.ui.unit.Dp, editing: 
         Box(
             Modifier
                 .scale((if (focused) 1.06f else 1f) * pressScale)
-                .offset(y = if (pressed && motion) 1.dp else 0.dp)
+                .offset { androidx.compose.ui.unit.IntOffset(0, if (pressed && motion) 1.dp.roundToPx() else 0) }
                 .border(if (focused) 3.dp else 0.dp, if (focused) BrandColors.Accent else Color.Transparent, ringShape)
                 .padding(4.dp),
             contentAlignment = Alignment.Center

@@ -52,6 +52,7 @@ internal object TdlibKeyPlan {
  * não vai para backup). Se o Keystore perder a chave (ex.: dados restaurados em outro aparelho), a
  * chave guardada fica ilegível e o banco é recriado — pede login de novo em vez de travar.
  */
+@android.annotation.SuppressLint("ApplySharedPref") // commit() é proposital: ver write().
 internal class TdlibDatabaseKeyStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

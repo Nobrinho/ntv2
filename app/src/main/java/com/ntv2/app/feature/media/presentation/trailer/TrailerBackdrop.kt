@@ -212,7 +212,7 @@ fun TrailerBackdrop(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface", "ClickableViewAccessibility")
 @Composable
 private fun TrailerBackdropContent(
     videoId: String,

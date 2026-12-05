@@ -176,7 +176,8 @@ internal fun ChannelGridCard(
     avatarPath: String?,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: Dp = 168.dp
 ) {
     var focused by remember { mutableStateOf(false) }
     val gliding = glideActive()
@@ -184,7 +185,7 @@ internal fun ChannelGridCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(168.dp)
+            .height(height)
             .glideTarget(14.dp)
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
@@ -201,7 +202,7 @@ internal fun ChannelGridCard(
                 color = if ((focused && !gliding) || selected) BrandColors.Accent else BrandColors.BorderSubtle,
                 shape = shape
             )
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = if (height < 168.dp) 12.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ChannelAvatar(avatarPath, title, 48.dp, 22, FontWeight.ExtraBold)

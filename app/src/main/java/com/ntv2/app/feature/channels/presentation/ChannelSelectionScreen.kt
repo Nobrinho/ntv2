@@ -374,7 +374,15 @@ private fun ChannelSelectionTv(
                 state.errorMessage != null -> ChannelMessage("Erro: ${state.errorMessage}", tv = true, onRetry = onRefresh)
                 state.emptyState == ChannelSelectionEmptyState.NoEligibleChannels ->
                     ChannelMessage("Nenhum canal elegível encontrado", tv = true)
-                else -> LazyVerticalGrid(
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Altura do card ajustada para caber linhas inteiras: com 168 fixo a última linha visível
+                // ficava cortada embaixo (folga 4+4, gap 14).
+                // Aceita encolher até 160 (padding vertical menor) para caber mais uma linha.
+                val rows = ((maxHeight - 8.dp + 14.dp) / (160.dp + 14.dp)).toInt().coerceAtLeast(1)
+                // Só uma linha cabe (TV): mantém 168 e deixa a rolagem do foco mostrar o card inteiro.
+                val cardHeight = if (rows < 2) 168.dp
+                    else ((maxHeight - 8.dp - 14.dp * (rows - 1)) / rows).coerceIn(160.dp, 200.dp)
+                LazyVerticalGrid(
                     modifier = Modifier.fillMaxSize(),
                     columns = GridCells.Fixed(4),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -388,10 +396,12 @@ private fun ChannelSelectionTv(
                             title = item.title,
                             avatarPath = item.avatarPath,
                             selected = item.isSelected,
+                            height = cardHeight,
                             modifier = if (first) Modifier.focusRequester(firstCardFocus) else Modifier,
                             onClick = { onToggle(item.id) }
                         )
                     }
+                }
                 }
             }
         }

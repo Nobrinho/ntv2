@@ -150,4 +150,11 @@ class PremiumRepositoryTest {
         val r = PremiumRepository(client, BackendSession(client, MemoryTokens()))
         assertTrue(r.syncAllowed())
     }
+
+    @Test
+    fun `checar Pix sem rede segue pendente em vez de derrubar o app`() = runTest {
+        val client = SupabaseClient(BackendConfig("http://local:54321", "anon"), HttpTransport { throw java.io.IOException("offline") })
+        val r = PremiumRepository(client, BackendSession(client, MemoryTokens()))
+        assertEquals(PaymentState.PENDING, r.check("123"))
+    }
 }

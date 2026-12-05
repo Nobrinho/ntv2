@@ -2,10 +2,8 @@ package com.ntv2.app.core.backend
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.net.URL
 
 /** URL + anon key do projeto Supabase. Vazios = backend desligado (o app funciona como antes). */
 data class BackendConfig(val url: String, val anonKey: String) {
@@ -38,35 +36,9 @@ fun interface HttpTransport {
     fun execute(request: BackendRequest): BackendResponse
 }
 
-class UrlConnectionTransport(
-    private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 20_000
-) : HttpTransport {
-    override fun execute(request: BackendRequest): BackendResponse {
-        val connection = URL(request.url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = connectTimeoutMs
-            connection.readTimeout = readTimeoutMs
-            connection.requestMethod = request.method
-            request.headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
-            if (request.body != null) {
-                connection.doOutput = true
-                connection.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-            return BackendResponse(code, body, retryAfter)
-        } finally {
-            connection.disconnect()
-        }
-    }
-}
-
 /**
  * Transporte pelo cliente OkHttp único do app (CAs embutidas do Fire TV, DNS IPv4 e pool de conexões
- * compartilhado). Prazos iguais aos do [UrlConnectionTransport].
+ * compartilhado).
  */
 class OkHttpTransport(
     client: okhttp3.OkHttpClient,
@@ -117,7 +89,8 @@ internal fun BackendRequest.toOkHttpRequest(): okhttp3.Request {
  */
 class SupabaseClient(
     val config: BackendConfig,
-    private val transport: HttpTransport = UrlConnectionTransport(),
+    // Sem transporte só faz sentido com o backend desligado (testes): nunca chega à rede.
+    private val transport: HttpTransport = HttpTransport { error("SupabaseClient sem transporte") },
     private val maxAttempts: Int = 2,
     private val now: () -> Long = System::currentTimeMillis
 ) {
@@ -209,9 +182,11 @@ class SupabaseClient(
             if (prefer != null) put("Prefer", prefer)
         }
         val request = BackendRequest(method, config.url.trimEnd('/') + path, headers, body)
+        // Só GET é repetido: um POST cuja resposta se perdeu pode já ter valido (cobrança Pix, denúncia).
+        val attempts = if (method == "GET") maxAttempts else 1
         return withContext(Dispatchers.IO) {
             var last: Exception? = null
-            for (attempt in 1..maxAttempts) {
+            for (attempt in 1..attempts) {
                 val response = try {
                     transport.execute(request)
                 } catch (e: java.io.IOException) {

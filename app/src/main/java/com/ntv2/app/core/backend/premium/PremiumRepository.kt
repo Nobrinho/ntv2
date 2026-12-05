@@ -116,6 +116,9 @@ class PremiumRepository(
             JSONObject(client.function("pix", JSONObject().put("action", "check").put("payment_id", paymentId).toString()))
         } catch (e: BackendException) {
             return if (e.code == 404) PaymentState.NOT_FOUND else PaymentState.PENDING
+        } catch (e: java.io.IOException) {
+            // Sem rede (Wi-Fi da TV oscilou): segue pendente, a próxima checagem tenta de novo.
+            return PaymentState.PENDING
         }
         val state = when (json.optString("status")) {
             "approved" -> PaymentState.APPROVED

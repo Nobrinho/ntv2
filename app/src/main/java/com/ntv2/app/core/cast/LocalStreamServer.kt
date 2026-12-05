@@ -87,7 +87,7 @@ class LocalStreamServer(
 
     private fun handle(client: Socket) {
         clients += client
-        client.use { socket ->
+        try { client.use { socket ->
             runCatching {
                 socket.soTimeout = 30_000
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.US_ASCII))
@@ -131,8 +131,10 @@ class LocalStreamServer(
             }.onFailure { e ->
                 if (e !is SocketException) Log.w(TAG, "falha servindo o Chromecast", e)
             }
+        } } finally {
+            // finally: os `return` antecipados acima também tiram o socket do conjunto.
+            clients -= client
         }
-        clients -= client
     }
 
     /** readLine com teto de [MAX_LINE] caracteres (linha maior derruba a conexão). */
@@ -171,16 +173,6 @@ class LocalStreamServer(
         }
     }
 
-    private fun parseRange(header: String?, total: Long): Pair<Long, Long> {
-        val last = total - 1
-        val spec = header?.removePrefix("bytes=")?.split(",")?.firstOrNull()?.trim() ?: return 0L to last
-        val (a, b) = spec.split("-", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-        return when {
-            a.isEmpty() -> (total - (b.toLongOrNull() ?: 0L)).coerceAtLeast(0L) to last // sufixo: últimos N bytes
-            else -> (a.toLongOrNull() ?: 0L) to (b.toLongOrNull()?.coerceAtMost(last) ?: last)
-        }
-    }
-
     private fun writeHead(out: OutputStream, status: String, headers: List<Pair<String, String>>) {
         val sb = StringBuilder("HTTP/1.1 $status\r\n")
         headers.forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
@@ -192,5 +184,16 @@ class LocalStreamServer(
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
         val props = runCatching { cm.getLinkProperties(cm.activeNetwork) }.getOrNull() ?: return null
         return props.linkAddresses.map { it.address }.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
+    }
+}
+
+/** Cabeçalho Range → (início, fim) inclusivos; início ≥ total = fora do arquivo (o chamador responde 416). */
+internal fun parseRange(header: String?, total: Long): Pair<Long, Long> {
+    val last = total - 1
+    val spec = header?.removePrefix("bytes=")?.split(",")?.firstOrNull()?.trim() ?: return 0L to last
+    val (a, b) = spec.split("-", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+    return when {
+        a.isEmpty() -> (total - (b.toLongOrNull() ?: 0L)).coerceAtLeast(0L) to last // sufixo: últimos N bytes
+        else -> (a.toLongOrNull() ?: 0L) to (b.toLongOrNull()?.coerceAtMost(last) ?: last)
     }
 }

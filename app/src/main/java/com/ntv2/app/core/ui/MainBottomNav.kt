@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,8 @@ private val BarHeight = 60.dp
 /** Distância da pílula ao fundo (acima da barra de navegação) e às laterais. */
 private val BarBottomGap = 12.dp
 private val BarSideGap = 16.dp
+/** Largura máxima por aba: no celular a pílula ocupa a largura; em tela larga fica compacta. */
+private val TabMaxWidth = 84.dp
 
 /**
  * Reserva o espaço da barra (pílula + margem + teclas de navegação) para o conteúdo da tela
@@ -83,7 +86,9 @@ fun MainBottomNav(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = BarSideGap, end = BarSideGap, bottom = BarBottomGap)
+            .padding(start = BarSideGap, end = BarSideGap, bottom = BarBottomGap),
+        // Tablet/tela larga: pílula compacta no centro (como a Netflix), sem cobrir a fileira de baixo.
+        contentAlignment = Alignment.BottomCenter
     ) {
         // Abas visíveis, na ordem (Busca/Meu só quando a tela fornece a ação).
         val tabs = buildList {
@@ -100,6 +105,7 @@ fun MainBottomNav(
         // borda de vidro (fio de luz em cima, ciano sutil descendo) e grão de filme.
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
+                .widthIn(max = TabMaxWidth * tabs.size + 12.dp)
                 .fillMaxWidth()
                 .height(BarHeight)
                 // Sombra do protótipo: #00000066, y 6, blur 20.

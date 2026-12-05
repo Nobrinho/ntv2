@@ -237,6 +237,7 @@ internal fun SeriesDetailsOverlay(
                         DetailTitle(series.title, series.logoUrl, tv = true)
                     }
                     SeriesMeta(series, tv = true, onFilterClick = onFilterClick)
+                    series.overview?.let { SeriesOverview(it, tv = true) }
                     nextEpisode?.let { ep ->
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             BrandButton(
@@ -286,7 +287,39 @@ internal fun SeriesDetailsOverlay(
                         },
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                 ) {
-                    if (hasSeasonRow) {
+                    // Muitas temporadas: um seletor "Temporada N ▾" que abre a lista (a fila de chips passava da tela).
+                    if (hasSeasonRow && seasons.size > SEASON_CHIPS_MAX) {
+                        var seasonMenu by remember { mutableStateOf(false) }
+                        val currentChip = remember { FocusRequester() }
+                        SeriesTvSeasonChip(
+                            label = "Temporada ${current?.number ?: ""}  ▾",
+                            selected = true,
+                            modifier = Modifier
+                                .focusRequester(seasonsFocus)
+                                .focusProperties { if (episodes.isNotEmpty() && !seasonMenu) down = listFocus },
+                            onClick = { seasonMenu = !seasonMenu }
+                        )
+                        if (seasonMenu) {
+                            LaunchedEffect(Unit) { runCatching { currentChip.requestFocus() } }
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                seasons.forEach { s ->
+                                    SeriesTvSeasonChip(
+                                        label = "Temporada ${s.number}",
+                                        selected = s.number == current?.number,
+                                        modifier = if (s.number == current?.number) Modifier.focusRequester(currentChip) else Modifier,
+                                        onClick = {
+                                            onSelectSeason(s.number)
+                                            seasonMenu = false
+                                            runCatching { seasonsFocus.requestFocus() }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (hasSeasonRow) {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -354,6 +387,7 @@ internal fun SeriesDetailsOverlay(
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         SeriesCountChips(series, tv = false)
+                        series.overview?.let { SeriesOverview(it, tv = false) }
                         nextEpisode?.let { ep ->
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 BrandButton(
@@ -757,3 +791,18 @@ internal fun BackChip(onClose: () -> Unit, modifier: Modifier) {
 
 // Regex compilado uma vez (criar a cada chamada custava CPU no Fire TV, em caminhos por item/página).
 private val RX_COMMA_SEP = Regex("\\s*,\\s*")
+
+/** Acima disto os Detalhes trocam a fila de chips de temporada pelo seletor que abre a lista. */
+private const val SEASON_CHIPS_MAX = 4
+
+/** Sinopse da série nos Detalhes (até 4 linhas). */
+@Composable
+private fun SeriesOverview(text: String, tv: Boolean) {
+    Text(
+        text,
+        style = if (tv) NbrType.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp) else NbrType.Caption.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        color = SeriesText.copy(alpha = 0.85f),
+        maxLines = 4,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+    )
+}

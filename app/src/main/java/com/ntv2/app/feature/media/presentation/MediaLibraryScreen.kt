@@ -525,7 +525,7 @@ fun MediaLibraryScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Regras de tela separadas: useTvLayout = medidas/visual; navRail = menu lateral e D-pad (só TV);
         // overscan = margem de 5% (só TV). Tablet deitado: visual de TV, barra inferior e toque.
-        val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
+        val useTvLayout = adaptive.useTvLayout && maxWidth >= 640.dp
         val navRail = useTvLayout && adaptive.useNavRail
         val overscan = useTvLayout && adaptive.useOverscanSafeArea
         // Fundo mesh da marca numa camada própria atrás de tudo: o movimento lento das luzes (só celular;
@@ -609,8 +609,8 @@ fun MediaLibraryScreen(
 
                 // Seletor Filmes/Séries: só aparece quando o canal tem séries no índice.
                 if (state.series.isNotEmpty()) {
-                    // Centralizado na largura da tela.
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    // À esquerda, junto do título (como a Netflix), alinhado com o início da grade.
+                    Box(modifier = Modifier.fillMaxWidth().padding(start = if (useTvLayout) 10.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
                         LibraryTabSelector(
                             selected = state.libraryTab,
                             showAll = state.catalogChannel && state.homeGrid.isNotEmpty(),

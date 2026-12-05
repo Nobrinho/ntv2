@@ -88,7 +88,9 @@ data class SeriesSummary(
     /** Capa horizontal oficial (fanart.tv `tvthumb`), cards 16:9 da home. */
     val thumbUrl: String? = null,
     /** Classificação no padrão do app ("Livre", "12"...), para o perfil Kids. */
-    val certification: String? = null
+    val certification: String? = null,
+    /** Sinopse da série (TMDB), mostrada nos Detalhes. */
+    val overview: String? = null
 ) {
     /** Chave de biblioteca da série (favoritar o card da série). */
     val libraryKey: String get() = "tv:$tmdbId"

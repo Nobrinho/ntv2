@@ -289,11 +289,14 @@ internal fun PosterTrackRow(
     // (celular 112×168 dp; TV 200×300 px → 100×150 dp).
     val phoneLibrary = libraryStyle && !useTvLayout
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
+    val tablet = useTvLayout && !com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo().isTv
     val posterWidth = when {
         phoneLibrary -> {
             val columns = columnsForWidthDp(maxWidth.value)
             (maxWidth - PHONE_GRID_GAP * (columns - 1)) / columns
         }
+        // Tablet deitado (visto de perto): pôster maior, ~6–7 por linha como na Netflix (com a escala de 1,3×).
+        libraryStyle && tablet -> 123.dp
         libraryStyle && useTvLayout -> 100.dp
         useTvLayout -> 132.dp
         else -> 112.dp
@@ -315,7 +318,7 @@ internal fun PosterTrackRow(
             flingBehavior = if (phoneLibrary) rememberSnapFlingBehavior(listState)
                 else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(),
             // Biblioteca no celular: mesmo espaço da grade (grid de 8pt). Detalhes e TV seguem com 12.
-            horizontalArrangement = Arrangement.spacedBy(if (libraryStyle && !useTvLayout) PHONE_GRID_GAP else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (libraryStyle && tablet) 8.dp else if (libraryStyle && !useTvLayout) PHONE_GRID_GAP else 12.dp),
             contentPadding = PaddingValues(horizontal = if (useTvLayout) FOCUS_BLEED else 0.dp, vertical = if (libraryStyle && !useTvLayout) 0.dp else 6.dp)
         ) {
             itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
@@ -338,13 +341,6 @@ internal fun PosterTrackRow(
                                 CarouselPlayButton({ onPlay(media) }, Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp))
                             }
                         }
-                        Text(
-                            media.title,
-                            color = TEXT_PRIMARY,
-                            style = if (useTvLayout) NbrType.ItemTitle.copy(fontSize = 11.sp, lineHeight = 13.sp) else NbrType.Chip,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 } else {
                     PosterCard(
@@ -395,14 +391,15 @@ internal fun PosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (!showBadge) {
+        } else {
+            // Sem capa o nome vai dentro do pôster (não há mais nome embaixo); com selo, no topo.
             Text(
                 media.title,
                 color = Color.White,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                modifier = Modifier.align(if (showBadge) Alignment.TopStart else Alignment.BottomStart).padding(8.dp)
             )
         }
         if (showBadge) {

@@ -167,7 +167,8 @@ internal fun HomeHeroTv(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(240.dp)
+            // Tablet (toque): destaque alto como o da Netflix. TV fica em 240 (bitmap de ~3 MB no Fire TV).
+            .height(if (touch) 330.dp else 240.dp)
             .onSizeChanged { size = it }
             .then(
                 if (touch) Modifier.pointerInput(items.size) {
@@ -217,7 +218,9 @@ internal fun HomeHeroTv(
             else Box(Modifier.fillMaxSize().background(BrandColors.SurfaceAlt))
         }
         Column(
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = 28.dp, end = 28.dp).fillMaxWidth(0.55f),
+            // Tablet: título e botões embaixo à esquerda, sobre a arte (como a Netflix).
+            modifier = Modifier.align(if (touch) Alignment.BottomStart else Alignment.CenterStart)
+                .padding(start = 28.dp, end = 28.dp, bottom = if (touch) 28.dp else 0.dp).fillMaxWidth(0.55f),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val logo = item.logoPath
@@ -227,7 +230,7 @@ internal fun HomeHeroTv(
                     contentDescription = item.title,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
-                    modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 90.dp)
+                    modifier = Modifier.widthIn(max = if (touch) 400.dp else 320.dp).heightIn(max = if (touch) 120.dp else 90.dp)
                 )
             } else {
                 Text(item.title, style = NbrType.PageTitle.copy(fontSize = 28.sp, lineHeight = 32.sp), color = BrandColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)

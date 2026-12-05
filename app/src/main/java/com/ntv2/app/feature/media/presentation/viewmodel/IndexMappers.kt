@@ -87,6 +87,7 @@ internal fun com.ntv2.app.feature.media.data.index.IndexSeries.toSeriesSummary(
         logoUrl = logoUrl,
         thumbUrl = thumbUrl,
         certification = certification,
+        overview = overview?.takeIf { it.isNotBlank() },
         seasons = seasons.map { season ->
             com.ntv2.app.feature.media.domain.SeasonSummary(
                 number = season.number,

@@ -35,7 +35,20 @@ fun Ntv2App(
                     else Modifier
                 )
         ) {
-            AppNavHost(appContainer = appContainer)
+            // Tablet deitado (visual de TV, visto de perto): as medidas de TV ficavam pequenas demais (pôster
+            // de 100 dp, ~12 por linha; a Netflix no mesmo tablet usa ~200 dp). Escala tudo por igual.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            if (adaptive.useTvLayout && !adaptive.isTv) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides
+                        androidx.compose.ui.unit.Density(density.density * TABLET_SCALE, density.fontScale)
+                ) { AppNavHost(appContainer = appContainer) }
+            } else {
+                AppNavHost(appContainer = appContainer)
+            }
         }
     }
 }
+
+/** Escala do tablet deitado. Com ela o tablet de 10" (833 dp) fica com ~641 dp: acima do mínimo de 640 dp do visual de TV. */
+private const val TABLET_SCALE = 1.3f

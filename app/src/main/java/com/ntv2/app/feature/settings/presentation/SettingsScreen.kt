@@ -164,7 +164,7 @@ fun SettingsScreen(
     FocusGlideScope(Modifier.fillMaxSize()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(BrandColors.Background)) {
         BrandBackdrop(com.ntv2.app.core.ui.BrandBackdropKind.Minimal)
-        val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
+        val useTvLayout = adaptive.useTvLayout && maxWidth >= 640.dp
         val tv = useTvLayout
         // Regras de tela: menu lateral e overscan só na TV; tablet deitado usa a barra inferior.
         val navRail = useTvLayout && adaptive.useNavRail

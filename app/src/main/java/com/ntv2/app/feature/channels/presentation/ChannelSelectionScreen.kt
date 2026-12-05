@@ -133,7 +133,7 @@ fun ChannelSelectionScreen(
             .background(BrandColors.Background)
             .brandBackdrop(BrandBackdropKind.Gradient)
     ) {
-        val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
+        val useTvLayout = adaptive.useTvLayout && maxWidth >= 640.dp
         val onToggle: (Long) -> Unit = { id -> viewModel.onAction(ChannelSelectionAction.ToggleChannel(id)) }
         val onRetry: () -> Unit = { viewModel.onAction(ChannelSelectionAction.Retry) }
         if (useTvLayout) {

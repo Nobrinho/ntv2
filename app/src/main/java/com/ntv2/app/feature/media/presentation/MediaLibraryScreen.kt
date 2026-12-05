@@ -340,7 +340,9 @@ fun MediaLibraryScreen(
         if (searching || detailsMedia != null || seriesDetails != null) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
-        if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
+        if (heroShown) {
+            focusHero()
+        } else if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
             focusSeriesCard(lastFocusedSeriesId)
         } else {
             focusCard(lastFocusedCard[0])

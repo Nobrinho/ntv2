@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +114,11 @@ internal fun SeriesDetailsWide(
     val seasonTabs = keyNav && seasons.size > 1
     val seasonFocus = remember { FocusRequester() }
     val toSeason = Modifier.focusProperties { if (seasonTabs) down = seasonFocus }
+    // ↓ das abas cai sempre no episódio 1 (não no card mais próximo na tela).
+    val firstEpFocus = remember { FocusRequester() }
+    val epRow = rememberLazyListState()
+    // Cada temporada abre do início da fileira; o item 0 composto mantém o firstEpFocus anexado.
+    LaunchedEffect(current?.number) { epRow.scrollToItem(0) }
     // Na 2ª dobra a arte escurece para o texto do episódio ler bem sobre qualquer imagem.
     val folded by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val dim by animateFloatAsState(if (folded) 0.6f else 0f, tween(300), label = "dim")
@@ -194,7 +200,8 @@ internal fun SeriesDetailsWide(
                                 SeriesTvSeasonChip(
                                     label = if (seasons.size > 6) "T${s.number}" else "Temporada ${s.number}",
                                     selected = s.number == current?.number,
-                                    modifier = if (s.number == current?.number) Modifier.focusRequester(seasonFocus) else Modifier,
+                                    modifier = (if (s.number == current?.number) Modifier.focusRequester(seasonFocus) else Modifier)
+                                        .focusProperties { if (episodes.isNotEmpty()) down = firstEpFocus },
                                     onClick = { onSelectSeason(s.number) }
                                 )
                             }
@@ -233,16 +240,18 @@ internal fun SeriesDetailsWide(
                             }
                         }
                         LazyRow(
+                            state = epRow,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)
                         ) {
-                            itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "tile" }) { _, ep ->
+                            itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "tile" }) { i, ep ->
                                 EpisodeTile(
                                     episode = ep,
                                     progress = episodeProgress[ep.mediaId] ?: 0f,
                                     showCovers = showCovers,
                                     onFocused = { focusedEp = ep },
-                                    modifier = Modifier.focusProperties { if (seasonTabs) up = seasonFocus },
+                                    modifier = (if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier)
+                                        .focusProperties { if (seasonTabs) up = seasonFocus },
                                     onPlay = { onPlay(ep) },
                                     onLongClick = { if (!onEpisodeOptions(ep)) onPlay(ep) }
                                 )
@@ -311,7 +320,6 @@ private fun SeriesWideMeta(series: SeriesSummary, tv: Boolean, onFilterClick: (S
         val q = series.seasons.asSequence().flatMap { it.episodes.asSequence() }
             .firstNotNullOfOrNull { it.quality?.takeIf { x -> x.isNotBlank() } }?.trim()
         val facts = listOfNotNull(
-            series.certification?.takeIf { it.isNotBlank() }?.let { "Classificação $it" },
             s.takeIf { it > 0 }?.let { if (it == 1) "1 temporada" else "$it temporadas" },
             e.takeIf { it > 0 }?.let { if (it == 1) "1 episódio" else "$it episódios" },
             q
@@ -365,6 +373,7 @@ private fun EpisodeTile(
                 .border(if (ring) 3.dp else 0.dp, if (ring) BrandColors.Accent else Color.Transparent, shape)
         ) {
             SeriesEpisodeThumb(episode, progress, showCovers, showTrack = progress > 0f && progress < SERIES_WATCHED_FRACTION, width = 232, height = 130, radius = 10)
+            if (focused) Icon(NbrIcons.PlayFilled, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center).size(26.dp))
             if (progress >= SERIES_WATCHED_FRACTION) {
                 Icon(NbrIcons.CircleCheck, "Assistido", tint = BrandColors.Success, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
             }
@@ -375,6 +384,7 @@ private fun EpisodeTile(
             color = if (focused) SeriesText else BrandColors.TextSecondary,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
+        if (episode.durationSeconds > 0) Text(durationLabel(episode.durationSeconds), style = NbrType.Caption.copy(fontSize = 11.sp), color = BrandColors.TextMuted)
     }
 }
 

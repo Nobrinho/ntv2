@@ -411,13 +411,17 @@ internal fun SeriesMetaLine(series: SeriesSummary, tv: Boolean, onFilterClick: (
         series.year?.let { y -> add(y.toString() to SearchFilter(SearchFilterKind.YEAR, y.toString())) }
         series.genres.map { it.trim() }.filter { it.isNotEmpty() }.forEach { g -> add(genrePt(g) to SearchFilter(SearchFilterKind.GENRE, g)) }
     }
-    if (parts.isEmpty()) return
+    val hasBadge = com.ntv2.app.core.ui.classIndStyle(series.certification) != null
+    if (parts.isEmpty() && !hasBadge) return
     val style = if (tv) NbrType.Caption else NbrType.Secondary
-    FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-        parts.forEachIndexed { i, (label, filter) ->
-            if (i > 0) Text(" · ", style = style, color = BrandColors.TextSecondary)
-            MetaLink(label, style, tv) { onFilterClick(filter) }
-        }
+    // Selo ClassInd (informativo) + pílulas de ano/gênero (clicáveis: filtram a busca).
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        com.ntv2.app.core.ui.ClassIndBadge(series.certification, tv = tv)
+        parts.forEach { (label, filter) -> MetaLink(label, style, tv) { onFilterClick(filter) } }
     }
 }
 
@@ -425,18 +429,25 @@ internal fun SeriesMetaLine(series: SeriesSummary, tv: Boolean, onFilterClick: (
 private fun MetaLink(label: String, style: androidx.compose.ui.text.TextStyle, tv: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val gliding = glideActive()
+    val pill = com.ntv2.app.core.ui.BrandShapes.Pill
     Text(
         label,
         style = style,
-        color = if (tv && focused) SeriesText else BrandColors.TextSecondary,
+        color = SeriesText,
         maxLines = 1,
         modifier = Modifier
-            .then(if (tv) Modifier.glideTarget(4.dp) else Modifier)
-            .clip(RoundedCornerShape(4.dp))
+            .then(if (tv) Modifier.glideTarget(12.dp) else Modifier)
+            .clip(pill)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .then(if (tv && focused && !gliding) Modifier.border(2.dp, BrandColors.Accent, RoundedCornerShape(4.dp)) else Modifier)
-            .padding(vertical = 2.dp)
+                        // Vidro escuro: lê bem sobre capa clara ou escura.
+            .background(if (tv && focused) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.38f))
+            .border(
+                if (tv && focused && !gliding) 2.dp else 1.dp,
+                if (tv && focused && !gliding) BrandColors.Accent else Color.White.copy(alpha = 0.28f),
+                pill
+            )
+            .padding(horizontal = 10.dp, vertical = 3.dp)
     )
 }
 

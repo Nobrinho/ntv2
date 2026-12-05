@@ -587,6 +587,9 @@ internal fun MediaCard(
                 }
 
                 if (uniform && noPoster) PlaceholderTitle(media.title)
+                if (media.mediaId.startsWith("series_")) {
+                    PosterBadge(text = "Série", modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 8.dp))
+                }
 
                 // Selos nos cantos, em pílula escura: resolução no topo esquerdo, duração embaixo à direita
                 // (acima da barra de progresso). Só aparecem quando o dado é conhecido.
@@ -724,9 +727,15 @@ private fun CardBadge(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun LibraryTabSelector(
     selected: com.ntv2.app.feature.media.presentation.state.LibraryTab,
+    showAll: Boolean = false,
     onSelect: (com.ntv2.app.feature.media.presentation.state.LibraryTab) -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (showAll) LibraryTabChip(
+            label = "Tudo",
+            active = selected == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL,
+            onClick = { onSelect(com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL) }
+        )
         LibraryTabChip(
             label = "Filmes",
             active = selected == com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES,

@@ -144,6 +144,10 @@ class MediaLibraryViewModel(
             sections = sections,
             items = sections.flatMap { it.items },
             series = state.series.filter(::okSeries),
+            homeGrid = state.homeGrid.filter { card ->
+                val (genres, rating) = homeMeta[card.mediaId] ?: return@filter ok(card)
+                com.ntv2.app.feature.media.domain.KidsFilter.allows(genres, rating, max)
+            },
             continueWatching = state.continueWatching.filter(::ok),
             myList = state.myList.filter(::ok),
             history = state.history.filter { ok(it.card) },
@@ -152,6 +156,9 @@ class MediaLibraryViewModel(
             searchSeries = state.searchSeries.filter(::okSeries)
         )
     }
+
+    /** Gêneros e classificação dos cards da grade única (o cache de detalhes tem teto de 1.000). */
+    @Volatile private var homeMeta: Map<String, Pair<String?, String?>> = emptyMap()
 
     // Paginação por canal: cada canal acumula suas páginas e mantém seu cursor.
     private val channelOrder = mutableListOf<Long>()
@@ -616,6 +623,7 @@ class MediaLibraryViewModel(
                     libraryTab = if (keepTab) it.libraryTab
                     else com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES,
                     series = if (keepTab) it.series else emptyList(),
+                    homeGrid = if (keepTab) it.homeGrid else emptyList(),
                     catalogChannel = keepTab && it.catalogChannel
                 )
             }
@@ -688,9 +696,11 @@ class MediaLibraryViewModel(
                 }
                 return@launch
             }
-            val series = withContext(computeDispatcher) {
-                runCatching { idx.allSeries(channelId) }.getOrDefault(emptyList())
-                    .map { it.toSeriesSummary(channelId, channelTitle) }
+            val indexSeries = runCatching { idx.allSeries(channelId) }.getOrDefault(emptyList())
+            val indexMovies = runCatching { idx.allMovies(channelId) }.getOrDefault(emptyList())
+            val series = withContext(computeDispatcher) { indexSeries.map { it.toSeriesSummary(channelId, channelTitle) } }
+            val homeGrid = withContext(computeDispatcher) {
+                buildHomeGrid(channelId, channelTitle, indexMovies, indexSeries, series)
             }
             val (genres, years) = runCatching { idx.filterOptions(channelId) }.getOrDefault(emptyList<String>() to emptyList())
             val (hasImdb, hasRt) = runCatching { idx.ratingsAvailable(channelId) }.getOrDefault(false to false)
@@ -698,11 +708,40 @@ class MediaLibraryViewModel(
             _uiState.update {
                 it.copy(
                     catalogChannel = true,
+                    // Primeira carga do canal coberto: abre na grade única (Tudo).
+                    libraryTab = if (!it.catalogChannel && it.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES) com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL else it.libraryTab,
                     series = series,
+                    homeGrid = homeGrid,
                     searchFilterOptions = com.ntv2.app.feature.media.presentation.state.SearchFilterOptions(genres, years, hasImdb, hasRt)
                 )
             }
         }
+    }
+
+    /** Grade única: filmes e séries intercalados pelo post mais recente (id da mensagem), sem tocar no
+     *  cache de detalhes (o catálogo inteiro passaria do teto; os Detalhes completam pelo índice). */
+    private fun buildHomeGrid(
+        channelId: Long,
+        channelTitle: String,
+        movies: List<com.ntv2.app.feature.media.data.index.IndexMovie>,
+        indexSeries: List<com.ntv2.app.feature.media.data.index.IndexSeries>,
+        series: List<com.ntv2.app.feature.media.domain.SeriesSummary>
+    ): List<MediaCardUi> {
+        val meta = HashMap<String, Pair<String?, String?>>(movies.size + series.size)
+        val entries = ArrayList<Pair<Long, MediaCardUi>>(movies.size + series.size)
+        movies.forEach { m ->
+            val s = m.toSummary(channelId, channelTitle)
+            meta[s.mediaId] = s.genres to s.ageRating
+            entries += m.videoMessageId to s.toCardUi(0f, null)
+        }
+        indexSeries.zip(series).forEach { (raw, s) ->
+            val card = s.toRecommendationCard().copy(thumbPath = s.thumbUrl, logoPath = s.logoUrl)
+            meta[card.mediaId] = s.genres.joinToString(",") to s.certification
+            entries += com.ntv2.app.feature.media.data.index.latestPostId(raw) to card
+        }
+        entries.sortByDescending { it.first }
+        homeMeta = meta
+        return entries.map { it.second }
     }
 
     /** Recalcula configuração local && flag remota (também ao abrir os detalhes). */
@@ -1900,7 +1939,11 @@ class MediaLibraryViewModel(
                 collection = collection
             )
         )
-        return MediaCardUi(
+        return toCardUi(progress, previous?.logoPath)
+    }
+
+    private fun MediaItemSummary.toCardUi(progress: Float, logoFallback: String?): MediaCardUi =
+        MediaCardUi(
             mediaId = mediaId,
             channelId = channelId,
             channelName = channelTitle,
@@ -1917,7 +1960,6 @@ class MediaLibraryViewModel(
             progress = progress,
             partCount = partCount,
             thumbPath = thumbPath,
-            logoPath = logoPath ?: previous?.logoPath
+            logoPath = logoPath ?: logoFallback
         )
-    }
 }

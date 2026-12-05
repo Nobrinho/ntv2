@@ -401,6 +401,54 @@ class MediaLibraryViewModelTest {
     }
 
     @Test
+    fun `canal do indice abre na grade unica com filmes e series pela recencia`() = runTest(dispatcher) {
+        fun movie(id: Long, msg: Long) = com.ntv2.app.feature.media.data.index.IndexMovie(
+            tmdbId = id, title = "m$id", originalTitle = null, year = null, posterUrl = null,
+            backdropUrl = null, logoUrl = null, overview = null, genres = emptyList(),
+            cast = emptyList(), videoMessageId = msg, runtimeMin = 90
+        )
+        val episode = com.ntv2.app.feature.media.data.index.IndexEpisode(
+            episodeTmdbId = null, seasonNumber = 1, episodeNumber = 1, title = null, overview = null,
+            airDate = null, durationMin = null, posterUrl = null, backdropUrl = null, logoUrl = null,
+            quality = null, audio = null, videoMessageId = 20
+        )
+        val local = com.ntv2.app.feature.media.data.index.IndexSnapshot(
+            channelId = 1L,
+            movies = listOf(movie(1, 10), movie(2, 30)),
+            series = listOf(
+                com.ntv2.app.feature.media.data.index.IndexSeries(
+                    tmdbId = 7, title = "s", originalTitle = null, posterUrl = null, backdropUrl = null,
+                    logoUrl = null, overview = null, genres = emptyList(),
+                    seasons = listOf(com.ntv2.app.feature.media.data.index.IndexSeason(1, listOf(episode))),
+                    thumbUrl = "https://x/t.jpg"
+                )
+            ),
+            generatedAtMillis = null
+        )
+        val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
+            indexUrl = "http://127.0.0.1:1/index.json",
+            client = okhttp3.OkHttpClient(),
+            localIndex = { local },
+            refreshLocal = { },
+            ioDispatcher = dispatcher,
+            computeDispatcher = dispatcher
+        )
+        val media = FakeMediaRepo().apply {
+            listPages = { channelId, _ -> MediaPage(listOf(item("a", channelId, 600, 1)), nextCursor = 0L) }
+        }
+        val vm = buildViewModel(media, searchIndex = index)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL, state.libraryTab)
+        assertEquals(3, state.homeGrid.size)
+        assertEquals("series_7", state.homeGrid[1].mediaId)
+        assertEquals("https://x/t.jpg", state.homeGrid[1].thumbPath)
+        assertEquals(5400, state.homeGrid[0].durationSeconds)
+    }
+
+    @Test
     fun `atualizar sincroniza o catalogo antes de recarregar e a abertura nao`() = runTest(dispatcher) {
         var syncs = 0
         val local = com.ntv2.app.feature.media.data.index.IndexSnapshot(

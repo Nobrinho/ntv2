@@ -45,7 +45,8 @@ data class ChannelMediaSectionUi(
 )
 
 /** Aba de tipo de conteúdo da biblioteca (canal ativo). */
-enum class LibraryTab { MOVIES, SERIES }
+/** ALL = grade única do índice (filmes + séries); só em canal coberto pelo índice. */
+enum class LibraryTab { ALL, MOVIES, SERIES }
 
 /** Por que a biblioteca do canal ativo está vazia (contagens do que foi carregado e do que foi filtrado). */
 data class EmptyDiagnostics(
@@ -143,6 +144,8 @@ data class MediaLibraryUiState(
     val libraryTab: LibraryTab = LibraryTab.MOVIES,
     /** Séries do canal ativo (índice v2); vazio = sem séries → esconde a aba Séries. */
     val series: List<com.ntv2.app.feature.media.domain.SeriesSummary> = emptyList(),
+    /** Grade única (aba Tudo): filmes e séries do índice, do post mais novo ao mais antigo. */
+    val homeGrid: List<MediaCardUi> = emptyList(),
     /** Trilha "Continuar assistindo" (histórico não concluído, mais recente primeiro). */
     val continueWatching: List<MediaCardUi> = emptyList(),
     /** Trilha "Minha lista" (favoritos, mais recente primeiro). */

@@ -556,6 +556,7 @@ fun MediaLibraryScreen(
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         LibraryTabSelector(
                             selected = state.libraryTab,
+                            showAll = state.catalogChannel && state.homeGrid.isNotEmpty(),
                             onSelect = { viewModel.onAction(MediaLibraryAction.SelectTab(it)) }
                         )
                     }
@@ -653,6 +654,14 @@ fun MediaLibraryScreen(
                     else PaddingValues(top = 0.dp, bottom = navReserve + 12.dp)
                 val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
+                // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
+                // como na grade paginada (card sem duração conhecida fica).
+                val unified = state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL && state.catalogChannel && state.homeGrid.isNotEmpty()
+                val homeItems = remember(state.homeGrid, state.minDurationMinutes) {
+                    val min = state.minDurationMinutes * 60
+                    state.homeGrid.filter { it.durationSeconds <= 0 || it.durationSeconds >= min }
+                }
+                val gridItems = if (unified) homeItems else state.items
                 val gridContent: @Composable () -> Unit = {
                 if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
                     LazySeriesGrid(
@@ -675,13 +684,13 @@ fun MediaLibraryScreen(
                         titleBelow = !useTvLayout
                     )
                 } else when {
-                    state.isLoading -> MediaGridSkeleton(
+                    state.isLoading && !unified -> MediaGridSkeleton(
                         showCovers = state.showCovers,
                         modifier = Modifier.fillMaxSize()
                     )
 
                     // Só com a grade vazia: falha no "carregar mais" não troca a grade já carregada pelo painel.
-                    state.errorMessage != null && state.items.isEmpty() -> LibraryStatusPanel(
+                    state.errorMessage != null && state.items.isEmpty() && !unified -> LibraryStatusPanel(
                         title = "Não foi possível carregar a biblioteca",
                         lines = listOf(state.errorMessage.orEmpty()),
                         primaryLabel = "Tentar novamente",
@@ -700,7 +709,7 @@ fun MediaLibraryScreen(
                         modifier = Modifier.padding(bottom = navReserve)
                     )
 
-                    state.emptyState != null -> {
+                    state.emptyState != null && !unified -> {
                         val title = when (state.emptyState) {
                             MediaLibraryEmptyState.NoChannelsSelected -> "Nenhum canal selecionado"
                             MediaLibraryEmptyState.NoVideosFound -> "Nenhum filme para mostrar"
@@ -744,13 +753,13 @@ fun MediaLibraryScreen(
 
                     else -> {
                         LazyMediaGrid(
-                            items = state.items,
+                            items = gridItems,
                             showCovers = state.showCovers,
                             cardLoadingStyle = state.cardLoadingStyle,
                             animationsEnabled = state.animationsEnabled,
                             lowRamPlaybackWarnings = lowRamPlaybackWarnings,
-                            hasMore = state.hasMore,
-                            loadingMore = state.isLoadingMore,
+                            hasMore = state.hasMore && !unified,
+                            loadingMore = state.isLoadingMore && !unified,
                             gridState = gridState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = gridPadding,
@@ -766,7 +775,7 @@ fun MediaLibraryScreen(
                                 focusInRail[0] = false
                                 // Paginação pelo foco (como na busca): perto do fim já pede a próxima página.
                                 val items = state.items
-                                val focusedIndex = items.indexOfFirst { it.mediaId == id }
+                                val focusedIndex = if (unified) -1 else items.indexOfFirst { it.mediaId == id }
                                 if (state.hasMore && !state.isLoadingMore &&
                                     focusedIndex >= items.size - AUTO_LOAD_THRESHOLD
                                 ) {
@@ -774,16 +783,22 @@ fun MediaLibraryScreen(
                                 }
                                 // Subindo perto do início com o topo descartado (teto de cards): busca a
                                 // página de cima. A grade mantém a posição pelo key do card focado.
-                                if (state.hasPrevious && focusedIndex in 0 until AUTO_LOAD_THRESHOLD) {
+                                if (!unified && state.hasPrevious && focusedIndex in 0 until AUTO_LOAD_THRESHOLD) {
                                     viewModel.onAction(MediaLibraryAction.LoadPrevious)
                                 }
                             },
                             onCardClick = { media ->
+                                if (unified) {
+                                    // Série abre o overlay; filme completa os detalhes pelo índice.
+                                    if (media.mediaId.startsWith("series_")) openRecommendation(media)
+                                    else { openDetails(media); detailsReturnTrack = null }
+                                } else {
                                 viewModel.onAction(MediaLibraryAction.VideoFocused(media.mediaId))
                                 viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)
                                 viewModel.onAction(MediaLibraryAction.DetailsOpened(media))
                                 detailsReturnTrack = null
                                 detailsMedia = media
+                                }
                             },
                             loadMoreFocus = loadMoreFocus,
                             onLoadMore = {

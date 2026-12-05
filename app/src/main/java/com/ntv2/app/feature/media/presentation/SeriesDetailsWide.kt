@@ -46,6 +46,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +97,8 @@ internal fun SeriesDetailsWide(
     onToggleFavorite: () -> Unit,
     onTrailer: (() -> Unit)?,
     onPlay: (MediaItemSummary) -> Unit,
-    onEpisodeOptions: (MediaItemSummary) -> Unit,
+    /** Abre as opções do episódio; false = não há opções (o toque longo vira "assistir"). */
+    onEpisodeOptions: (MediaItemSummary) -> Boolean,
     onSelectSeason: (Int) -> Unit,
     onOpenSeasonSheet: () -> Unit,
     onFilterClick: (SearchFilter) -> Unit,
@@ -238,7 +244,7 @@ internal fun SeriesDetailsWide(
                                     onFocused = { focusedEp = ep },
                                     modifier = Modifier.focusProperties { if (seasonTabs) up = seasonFocus },
                                     onPlay = { onPlay(ep) },
-                                    onLongClick = { onEpisodeOptions(ep) }
+                                    onLongClick = { if (!onEpisodeOptions(ep)) onPlay(ep) }
                                 )
                             }
                         }
@@ -251,7 +257,7 @@ internal fun SeriesDetailsWide(
                         progress = episodeProgress[ep.mediaId] ?: 0f,
                         showCovers = showCovers,
                         onPlay = { onPlay(ep) },
-                        onLongClick = { onEpisodeOptions(ep) }
+                        onLongClick = { if (!onEpisodeOptions(ep)) onPlay(ep) }
                     )
                 }
             }
@@ -334,6 +340,8 @@ private fun EpisodeTile(
     onLongClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    // OK segurado = opções (o toque longo do Compose não vê o OK do controle; ele vira clique).
+    var longPress by remember { mutableStateOf(false) }
     val ring = focused && !glideActive()
     val shape = RoundedCornerShape(10.dp)
     Column(Modifier.width(232.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -342,6 +350,17 @@ private fun EpisodeTile(
                 .glideTarget(10.dp)
                 .clip(shape)
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
+                .onPreviewKeyEvent { e ->
+                    if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) {
+                        if (e.nativeKeyEvent.repeatCount == 0) longPress = false
+                        else if (!longPress) { longPress = true; onLongClick() }
+                    } else if (e.type == KeyEventType.KeyUp) {
+                        if (!longPress) onPlay()
+                        longPress = false
+                    }
+                    true
+                }
                 .combinedClickable(onClick = onPlay, onLongClick = onLongClick)
                 .border(if (ring) 3.dp else 0.dp, if (ring) BrandColors.Accent else Color.Transparent, shape)
         ) {

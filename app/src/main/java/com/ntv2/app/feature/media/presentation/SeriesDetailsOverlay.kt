@@ -194,7 +194,11 @@ internal fun SeriesDetailsOverlay(
                 onToggleFavorite = onToggleFavorite,
                 onTrailer = if (trailerVideoId != null) openTrailer else null,
                 onPlay = { ep -> onPlayEpisode(ep, followingOf(ep)) },
-                onEpisodeOptions = { optionsFor = it },
+                // Só abre o painel com algo além de "Assistir" (Recomeçar/Reportar); sem isso o OK segurado reproduz.
+                onEpisodeOptions = { ep ->
+                    (episodeReportSender != null || (onRestartEpisode != null && (episodeProgress[ep.mediaId] ?: 0f) > 0f))
+                        .also { if (it) optionsFor = ep }
+                },
                 onSelectSeason = onSelectSeason,
                 onOpenSeasonSheet = { seasonSheet = true },
                 onFilterClick = onFilterClick,

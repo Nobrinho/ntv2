@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -42,17 +45,30 @@ fun Modifier.brandMeshBackdrop(animate: Boolean): Modifier {
             }
         }
     }
-    return this.drawBehind {
-        drawRect(BrandColors.Background)
-        val t = (phase.floatValue * 2f * PI).toFloat()
-        val m = size.maxDimension
-        light(BrandColors.Accent, 0.30f, Offset(0.15f + 0.06f * sin(t), 0.12f + 0.05f * cos(t)), m * 0.62f)
-        light(BrandColors.Violet, 0.22f, Offset(0.88f + 0.05f * cos(t), 0.20f + 0.06f * sin(t)), m * 0.55f)
-        light(BrandColors.Cyan, 0.14f, Offset(0.80f + 0.06f * sin(t + 2f), 0.85f + 0.04f * cos(t + 2f)), m * 0.58f)
-        light(BrandColors.Rose, 0.09f, Offset(0.18f + 0.05f * cos(t + 4f), 0.82f + 0.05f * sin(t + 4f)), m * 0.50f)
-        // Grão de filme bem leve por cima de tudo.
-        drawRect(grain, alpha = 0.06f)
+    if (!animate) {
+        // Parado (TV): pinta uma vez num bitmap e só copia nos quadros seguintes. Os 4 degradês + grão em
+        // tela cheia custavam ~6 passes de GPU por quadro e eram o gargalo no Fire TV (trace de 05/12).
+        return this.drawWithCache {
+            val w = size.width.toInt().coerceAtLeast(1)
+            val h = size.height.toInt().coerceAtLeast(1)
+            val bmp = ImageBitmap(w, h)
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(bmp), size) { paintMesh(0f, grain) }
+            onDrawBehind { drawImage(bmp) }
+        }
     }
+    return this.drawBehind { paintMesh(phase.floatValue, grain) }
+}
+
+private fun DrawScope.paintMesh(phase: Float, grain: ShaderBrush) {
+    drawRect(BrandColors.Background)
+    val t = (phase * 2f * PI).toFloat()
+    val m = size.maxDimension
+    light(BrandColors.Accent, 0.30f, Offset(0.15f + 0.06f * sin(t), 0.12f + 0.05f * cos(t)), m * 0.62f)
+    light(BrandColors.Violet, 0.22f, Offset(0.88f + 0.05f * cos(t), 0.20f + 0.06f * sin(t)), m * 0.55f)
+    light(BrandColors.Cyan, 0.14f, Offset(0.80f + 0.06f * sin(t + 2f), 0.85f + 0.04f * cos(t + 2f)), m * 0.58f)
+    light(BrandColors.Rose, 0.09f, Offset(0.18f + 0.05f * cos(t + 4f), 0.82f + 0.05f * sin(t + 4f)), m * 0.50f)
+    // Grão de filme bem leve por cima de tudo.
+    drawRect(grain, alpha = 0.06f)
 }
 
 private const val MESH_CYCLE_MS = 24_000L

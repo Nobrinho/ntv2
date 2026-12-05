@@ -54,6 +54,8 @@ const val FOCUS_ANIM_MS = 160
 /** Quadros de tolerância entre perder o foco num item e ganhar no próximo antes de o anel sumir. */
 private const val BLUR_GRACE_FRAMES = 2
 
+private const val DISABLE_GLIDE = true
+
 /**
  * Anel de foco ÚNICO que desliza de um item para o outro (com "Animações" ligadas). Sem ele, o
  * destaque "piscava": sumia de um item e aparecia no próximo. Cada item informa seus limites ao
@@ -182,7 +184,10 @@ internal class FocusGlideState {
 /** Cria o estado do anel deslizante (null com "Animações" desligadas) e roda suas animações. */
 @Composable
 internal fun rememberFocusGlide(enabled: Boolean): FocusGlideState? {
-    if (!enabled) return null
+    // Anel deslizante desligado: no Fire TV ele atrasava 1 quadro (posição via onGloballyPositioned),
+    // curvava na rolagem, saía do clip da lista e custava um pass de tela cheia. Cada item desenha o
+    // próprio aro, colado ao card. shortcut: o código do deslize ficou sem uso; apagar se não voltar.
+    if (!enabled || DISABLE_GLIDE) return null
     val state = remember { FocusGlideState() }
     LaunchedEffect(state.epoch) {
         if (state.t < 1f) {

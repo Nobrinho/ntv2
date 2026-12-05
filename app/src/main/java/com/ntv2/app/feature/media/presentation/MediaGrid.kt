@@ -552,7 +552,7 @@ internal fun MediaCard(
             }
             // Sem título abaixo: o card inteiro é a "capa" (clip, borda e aro); com título abaixo (celular),
             // só a capa recebe esse acabamento e o nome fica solto embaixo, como no protótipo.
-            .then(if (titleBelow) Modifier else Modifier.cardFrame(showTitle, focusFraction, animationsEnabled))
+            .then(if (titleBelow) Modifier else Modifier.cardFrame(showTitle, focusFraction))
     ) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Capa (proporção da imagem) com barra de progresso e alerta opcional de reprodução.
@@ -560,7 +560,7 @@ internal fun MediaCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (uniform) 2f / 3f else media.gridAspectRatio(showCover))
-                    .then(if (titleBelow) Modifier.cardFrame(false, focusFraction, animationsEnabled) else Modifier)
+                    .then(if (titleBelow) Modifier.cardFrame(false, focusFraction) else Modifier)
                     // Com capa, o fundo é pintado pela própria CoverWithLoading só até a imagem cobrir o card.
                     .then(if (cover == null) Modifier.background(com.ntv2.app.core.ui.BrandColors.SurfaceAlt) else Modifier)
             ) {
@@ -689,7 +689,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PlaceholderTitle(title: 
 }
 
 /** Acabamento da capa: raio do protótipo, fundo do foco, borda sutil em repouso e aro (sem animações). */
-private fun Modifier.cardFrame(filled: Boolean, focus: androidx.compose.runtime.State<Float>, animationsEnabled: Boolean): Modifier = this
+private fun Modifier.cardFrame(filled: Boolean, focus: androidx.compose.runtime.State<Float>): Modifier = this
     .clip(CardShape)
     .drawBehind {
         val focusFraction = focus.value
@@ -701,9 +701,7 @@ private fun Modifier.cardFrame(filled: Boolean, focus: androidx.compose.runtime.
         drawContent()
         val focusFraction = focus.value
         drawIdleBorder(focusFraction)
-        // Com animações ligadas o aro é o anel único que desliza pela grade (FocusGlideRing);
-        // desligadas, cada card desenha o seu, na hora.
-        if (!animationsEnabled && focusFraction > 0f) drawFocusRing(size, focusFraction, CARD_RADIUS.toPx())
+        if (focusFraction > 0f) drawFocusRing(size, focusFraction, CARD_RADIUS.toPx())
     }
 
 /** Selo do card: pílula escura de cantos baixos para o texto ler sobre qualquer capa. */
@@ -858,14 +856,14 @@ private fun SeriesGridCard(
                 val sc = 1f + (com.ntv2.app.core.ui.BRAND_FOCUS_SCALE - 1f) * focusFraction.value
                 scaleX = sc; scaleY = sc
             }
-            .then(if (titleBelow) Modifier else Modifier.cardFrame(true, focusFraction, animationsEnabled))
+            .then(if (titleBelow) Modifier else Modifier.cardFrame(true, focusFraction))
     ) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
-                    .then(if (titleBelow) Modifier.cardFrame(false, focusFraction, animationsEnabled) else Modifier)
+                    .then(if (titleBelow) Modifier.cardFrame(false, focusFraction) else Modifier)
                     // Com capa, o fundo é pintado pela própria CoverWithLoading só até a imagem cobrir o card.
                     .then(if (cover == null) Modifier.background(com.ntv2.app.core.ui.BrandColors.SurfaceAlt) else Modifier)
             ) {

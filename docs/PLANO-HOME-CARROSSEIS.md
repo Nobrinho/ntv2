@@ -200,7 +200,7 @@ Ressalvas:
 - O catálogo local é o `CatalogDatabase` (`ntv2_catalog.db`), não o `AppDatabase`: não precisa de migration
   nem de caso no `AppDatabaseMigrationTest`. E como o item é guardado em JSON, nem a versão sobe.
 - `focusRestorer` existe na versão fixada do Compose (1.12.1): usar em vez de lembrar o foco à mão.
-- `IndexMappers` não existe; o mapeamento fica em `CatalogCardResolver` e `CatalogIndexSnapshot`.
+- (Corrigido depois) `IndexMappers.kt` existe, em `presentation/viewmodel`: é onde o índice vira `MediaItemSummary`/`SeriesSummary`.
 - G1 e A1 do plano de fluidez já estão feitos e publicados (0.12.2); a ressalva foi trocada pela regra da troca automática do destaque.
 
 ## 8. Etapas

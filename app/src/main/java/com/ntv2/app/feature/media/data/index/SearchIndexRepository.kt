@@ -49,7 +49,13 @@ data class IndexMovie(
     val imdbRating: Double? = null,
     val rtScore: Int? = null,
     /** `ntv_id` do catálogo (`m_603`, `m_nbr_<slug>`); null no índice antigo. */
-    val ntvId: String? = null
+    val ntvId: String? = null,
+    /** Capa horizontal oficial (fanart.tv), para os cards 16:9; null = backdrop + logo. */
+    val thumbUrl: String? = null,
+    /** Duração em minutos (`extra.runtime_min`), para o filtro de duração mínima sem o Telegram. */
+    val runtimeMin: Int? = null,
+    /** Classificação no padrão do app ("Livre", "12"...), `extra.certification`, para o perfil Kids. */
+    val certification: String? = null
 ) {
     /** Filme próprio (NBR Studio): [tmdbId] é a chave local, não um id do TMDB. */
     val isOwn: Boolean get() = com.ntv2.app.core.catalog.NtvIds.isOwnKey(tmdbId)
@@ -102,7 +108,11 @@ data class IndexSeries(
     val imdbRating: Double? = null,
     val rtScore: Int? = null,
     /** `ntv_id` do catálogo (`s_1399`, `s_nbr_<slug>`); null no índice antigo (= `s_<tmdbId>`). */
-    val ntvId: String? = null
+    val ntvId: String? = null,
+    /** Capa horizontal oficial (fanart.tv `tvthumb`); null = backdrop + logo. */
+    val thumbUrl: String? = null,
+    /** Classificação da série no padrão do app (`extra.certification`). */
+    val certification: String? = null
 ) {
     /** Série própria (NBR Studio, sem TMDB): [tmdbId] é a chave local de [NtvIds.ownKey]. */
     val isOwn: Boolean get() = com.ntv2.app.core.catalog.NtvIds.isOwnKey(tmdbId)
@@ -382,7 +392,10 @@ class SearchIndexRepository(
             trailerUrl = o.cleanString("trailer_url"),
             director = o.directorText(),
             imdbRating = o.imdbRating(),
-            rtScore = o.rtScore()
+            rtScore = o.rtScore(),
+            thumbUrl = o.cleanString("thumb_url"),
+            runtimeMin = o.runtimeMin(),
+            certification = o.certification()
         )
     }
 
@@ -403,7 +416,9 @@ class SearchIndexRepository(
             trailerUrl = o.cleanString("trailer_url"),
             director = o.directorText(),
             imdbRating = o.imdbRating(),
-            rtScore = o.rtScore()
+            rtScore = o.rtScore(),
+            thumbUrl = o.cleanString("thumb_url"),
+            certification = o.certification()
         )
     }
 
@@ -749,6 +764,14 @@ private fun JSONObject.extraOrSelf(key: String): Any? =
 /** Nota IMDb 0-10 ("7.8" ou 7.8). */
 internal fun JSONObject.imdbRating(): Double? =
     extraOrSelf("imdb_rating")?.toString()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it in 0.0..10.0 && it > 0.0 }
+
+/** Duração em minutos (`extra.runtime_min`, ou no topo). */
+internal fun JSONObject.runtimeMin(): Int? =
+    extraOrSelf("runtime_min")?.toString()?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }
+
+/** Classificação no padrão do app (`extra.certification`, ou no topo). */
+internal fun JSONObject.certification(): String? =
+    extraOrSelf("certification")?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it != "None" }
 
 /** Tomatômetro 0-100 ("87%" ou 87). */
 internal fun JSONObject.rtScore(): Int? =

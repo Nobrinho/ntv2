@@ -16,7 +16,8 @@ internal fun com.ntv2.app.feature.media.data.index.IndexMovie.toSummary(
     title = title,
     caption = null,
     fileName = null,
-    durationSeconds = 0,
+    // Duração do índice (extra.runtime_min); sem ela, 0 como antes (o Telegram completa ao resolver).
+    durationSeconds = (runtimeMin ?: 0) * 60,
     thumbnailPath = null,
     fileId = 0,
     coverAspectRatio = 0f,
@@ -29,7 +30,9 @@ internal fun com.ntv2.app.feature.media.data.index.IndexMovie.toSummary(
     logoPath = logoUrl,
     cast = cast,
     tmdbId = tmdbId.toString(),
-    trailerUrl = trailerUrl
+    trailerUrl = trailerUrl,
+    thumbPath = thumbUrl,
+    ageRating = certification
 )
 
 /** Episódio do índice v2 → unidade reproduzível. Herda pôster/fundo/gêneros da série quando
@@ -82,6 +85,8 @@ internal fun com.ntv2.app.feature.media.data.index.IndexSeries.toSeriesSummary(
         year = year,
         trailerUrl = trailerUrl,
         logoUrl = logoUrl,
+        thumbUrl = thumbUrl,
+        certification = certification,
         seasons = seasons.map { season ->
             com.ntv2.app.feature.media.domain.SeasonSummary(
                 number = season.number,

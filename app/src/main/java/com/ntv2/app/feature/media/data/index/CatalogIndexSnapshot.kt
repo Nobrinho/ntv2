@@ -74,7 +74,9 @@ object CatalogIndexSnapshot {
                     director = d.directorText(),
                     imdbRating = d.imdbRating(),
                     rtScore = d.rtScore(),
-                    ntvId = ntvId
+                    ntvId = ntvId,
+                    thumbUrl = d.text("thumb_url"),
+                    certification = d.certification()
                 )
             }
             // Mesma ordem do index.json (gerar_indice.py: título em minúsculas).
@@ -112,7 +114,10 @@ object CatalogIndexSnapshot {
                 director = d.directorText(),
                 imdbRating = d.imdbRating(),
                 rtScore = d.rtScore(),
-                ntvId = ntvId
+                ntvId = ntvId,
+                thumbUrl = d.text("thumb_url"),
+                runtimeMin = d.runtimeMin(),
+                certification = d.certification()
             )
         }
 

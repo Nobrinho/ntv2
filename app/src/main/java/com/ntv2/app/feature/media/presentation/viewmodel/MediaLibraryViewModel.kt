@@ -1915,7 +1915,9 @@ class MediaLibraryViewModel(
             // Filme em partes vem como documento (sem dimensões): a altura sai do texto de qualidade da legenda.
             videoHeight = height.takeIf { it > 0 } ?: com.ntv2.app.feature.media.domain.QualityText.heightOf(quality),
             progress = progress,
-            partCount = partCount
+            partCount = partCount,
+            thumbPath = thumbPath,
+            logoPath = logoPath ?: previous?.logoPath
         )
     }
 }

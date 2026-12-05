@@ -21,7 +21,11 @@ data class MediaCardUi(
     /** Filme dividido em partes no Telegram: total (>= 2). 1 = arquivo único. */
     val partCount: Int = 1,
     /** Banner (horizontal) do filme, quando conhecido; preferido nos cards 16:9 de "Continuar assistindo". */
-    val backdropPath: String? = null
+    val backdropPath: String? = null,
+    /** Capa horizontal oficial (fanart.tv); nos cards 16:9 vem antes do [backdropPath]. */
+    val thumbPath: String? = null,
+    /** Logo do título (PNG transparente), desenhado sobre o [backdropPath] quando não há [thumbPath]. */
+    val logoPath: String? = null
 )
 
 /** Uma linha do Histórico: card + se foi concluído + quando foi atualizado (para agrupar por dia). */

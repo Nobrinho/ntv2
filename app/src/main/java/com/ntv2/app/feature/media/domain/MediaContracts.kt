@@ -29,6 +29,8 @@ data class MediaItemSummary(
     val backdropPath: String? = null,
     /** Logo do título (PNG transparente); os Detalhes usam no lugar do título em texto. */
     val logoPath: String? = null,
+    /** Capa horizontal oficial (fanart.tv), só do índice; cards 16:9 da home. */
+    val thumbPath: String? = null,
     val rating: Double? = null,
     /** Nota do IMDb (0-10) e Tomatômetro (0-100), via OMDb no backend. */
     val imdbRating: Double? = null,
@@ -82,7 +84,11 @@ data class SeriesSummary(
     /** Link do trailer (YouTube) da série, se o índice trouxer. */
     val trailerUrl: String? = null,
     /** Logo do título (PNG transparente); os Detalhes usam no lugar do título em texto. */
-    val logoUrl: String? = null
+    val logoUrl: String? = null,
+    /** Capa horizontal oficial (fanart.tv `tvthumb`), cards 16:9 da home. */
+    val thumbUrl: String? = null,
+    /** Classificação no padrão do app ("Livre", "12"...), para o perfil Kids. */
+    val certification: String? = null
 ) {
     /** Chave de biblioteca da série (favoritar o card da série). */
     val libraryKey: String get() = "tv:$tmdbId"

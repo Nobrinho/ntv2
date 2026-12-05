@@ -2,7 +2,6 @@
 
 import com.ntv2.app.feature.media.domain.failureText
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ntv2.app.feature.channels.domain.ChannelRepository
 import com.ntv2.app.feature.channels.domain.ChannelSummary
@@ -45,66 +44,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Prazo do sync do catálogo no botão Atualizar; depois disso a grade recarrega sem ele. */
 private const val CATALOG_REFRESH_TIMEOUT_MS = 8_000L
 
-sealed interface MediaLibraryAction {
-    data object Load : MediaLibraryAction
-    data object Refresh : MediaLibraryAction
-    data class SearchChanged(val query: String) : MediaLibraryAction
-    data object SubmitSearch : MediaLibraryAction
-    data class SearchByFilter(val filter: com.ntv2.app.feature.media.presentation.state.SearchFilter) : MediaLibraryAction
-    data class SetSearchFilters(val filters: com.ntv2.app.feature.media.presentation.state.SearchFilters) : MediaLibraryAction
-    data object LoadMoreSearch : MediaLibraryAction
-    data object ClearOpenVideoState : MediaLibraryAction
-    data class VideoFocused(val mediaId: String) : MediaLibraryAction
-    data class OpenVideo(val media: MediaCardUi) : MediaLibraryAction
-    /** Reproduz um episódio a partir do overlay de série (converte o summary em card e abre).
-     *  [following] = episódios seguintes da série, em ordem, para o autoplay encadear até o fim. */
-    data class OpenEpisode(
-        val summary: MediaItemSummary,
-        val following: List<MediaItemSummary> = emptyList()
-    ) : MediaLibraryAction
-    /** Toca do início: apaga o progresso salvo antes de abrir o player. */
-    data class RestartVideo(val media: MediaCardUi) : MediaLibraryAction
-    data class LoadMoreChannel(val channelId: Long) : MediaLibraryAction
-    data object LoadMore : MediaLibraryAction
-    /** Subiu perto do início com o topo descartado: busca a página de mensagens mais novas. */
-    data object LoadPrevious : MediaLibraryAction
-    data class SelectActiveChannel(val channelId: Long) : MediaLibraryAction
-    /** Alterna entre a grade de Filmes e a de Séries (canal ativo). */
-    data class SelectTab(val tab: com.ntv2.app.feature.media.presentation.state.LibraryTab) : MediaLibraryAction
-    /** Abriu uma série (grade): carrega o progresso salvo dos episódios para o overlay. */
-    data class OpenSeries(val series: com.ntv2.app.feature.media.domain.SeriesSummary) : MediaLibraryAction
-    /** Detalhes de filme na tela (abriu ou voltou do player): relê o progresso salvo para o "Continuar". */
-    data class RefreshDetailsProgress(val mediaId: String) : MediaLibraryAction
-    /** Temporada escolhida nos detalhes da série; sobrevive à ida ao player. */
-    data class SelectSeason(val seriesTmdbId: Long, val season: Int) : MediaLibraryAction
-    data object ConsumeNavigation : MediaLibraryAction
-    data object ConsumeReturnToDetails : MediaLibraryAction
-    data object ScreenResumed : MediaLibraryAction
-    data object ClearError : MediaLibraryAction
-    /** Usuário abriu os Detalhes: começa a baixar o início do vídeo em segundo plano. */
-    data class DetailsOpened(val media: MediaCardUi) : MediaLibraryAction
-    /** Fechou os Detalhes sem assistir: cancela o pré-download. */
-    data class DetailsClosed(val mediaId: String) : MediaLibraryAction
-    /**
-     * Usuário reportou um problema na mídia: vai pelo backend (RPC submit_report) ou, sem ele, por DM
-     * no Telegram; o que não sair fica na fila. [onResult] recebe o resultado para o diálogo mostrar.
-     */
-    data class ReportMedia(
-        val media: MediaCardUi,
-        val reason: com.ntv2.app.feature.media.presentation.MediaReportReason,
-        val note: String? = null,
-        val onResult: (com.ntv2.app.feature.media.data.report.ReportOutcome) -> Unit = {}
-    ) : MediaLibraryAction
-    /** Adiciona/remove o título da "Minha lista". */
-    data class ToggleFavorite(val media: MediaCardUi) : MediaLibraryAction
-    /** Remove um título do histórico. */
-    data class RemoveFromHistory(val mediaId: String) : MediaLibraryAction
-    /** Limpa todo o histórico. */
-    data object ClearHistory : MediaLibraryAction
-}
-
 /** Teto padrão de cards mantidos por canal (o AppNavHost ajusta por aparelho; ver loadPrevious). */
-private const val MAX_RETAINED_ITEMS = 1_000
+internal const val MAX_RETAINED_ITEMS = 1_000
 /** Teto de páginas do Telegram por carga da grade (canal só de séries não vira loop longo). */
 private const val MAX_PAGES_PER_LOAD = 6
 
@@ -972,92 +913,6 @@ class MediaLibraryViewModel(
      * bits). O mediaId é a chave de favoritos/progresso: os dois caminhos precisam gerar o MESMO id, senão o
      * filme favoritado na grade aparece sem o favorito quando aberto por busca/elenco.
      */
-    private fun tdlibMessageId(messageId: Long): Long = if (messageId in 1..0xFFFFF) messageId shl 20 else messageId
-
-    private fun com.ntv2.app.feature.media.data.index.IndexMovie.toSummary(
-        channelId: Long,
-        channelTitle: String
-    ): MediaItemSummary = MediaItemSummary(
-        mediaId = "${channelId}_${tdlibMessageId(videoMessageId)}",
-        channelId = channelId,
-        channelTitle = channelTitle,
-        title = title,
-        caption = null,
-        fileName = null,
-        durationSeconds = 0,
-        thumbnailPath = null,
-        fileId = 0,
-        coverAspectRatio = 0f,
-        posterPath = posterUrl,
-        synopsis = overview,
-        year = year?.take(4)?.toIntOrNull(),
-        genres = genres.joinToString(", ").ifBlank { null },
-        originalTitle = originalTitle,
-        backdropPath = backdropUrl,
-        logoPath = logoUrl,
-        cast = cast,
-        tmdbId = tmdbId.toString(),
-        trailerUrl = trailerUrl
-    )
-
-    /** Episódio do índice v2 → unidade reproduzível. Herda pôster/fundo/gêneros da série quando
-     *  o episódio não os traz. [mediaId] = channelId_videoMessageId (chave local do progresso). */
-    private fun com.ntv2.app.feature.media.data.index.IndexEpisode.toSummary(
-        channelId: Long,
-        channelTitle: String,
-        series: com.ntv2.app.feature.media.data.index.IndexSeries
-    ): MediaItemSummary = MediaItemSummary(
-        mediaId = "${channelId}_$videoMessageId",
-        channelId = channelId,
-        channelTitle = channelTitle,
-        title = title ?: "$code — ${series.title}",
-        caption = null,
-        fileName = null,
-        durationSeconds = (durationMin ?: 0) * 60,
-        thumbnailPath = null,
-        fileId = 0,
-        coverAspectRatio = 0f,
-        posterPath = posterUrl ?: series.posterUrl,
-        synopsis = overview,
-        genres = series.genres.joinToString(", ").ifBlank { null },
-        backdropPath = backdropUrl ?: series.backdropUrl,
-        logoPath = logoUrl ?: series.logoUrl,
-        quality = quality,
-        audio = audio,
-        tmdbId = series.tmdbId.toString(),
-        mediaType = com.ntv2.app.feature.media.domain.MediaType.EPISODE,
-        seriesTmdbId = series.tmdbId,
-        episodeTmdbId = episodeTmdbId,
-        seriesTitle = series.title,
-        seasonNumber = seasonNumber,
-        episodeNumber = episodeNumber,
-        airDate = airDate,
-        // O trailer do episódio é sempre o da série.
-        trailerUrl = series.trailerUrl
-    )
-
-    /** Série do índice v2 → agrupador não reproduzível (para o card e o overlay de temporadas). */
-    private fun com.ntv2.app.feature.media.data.index.IndexSeries.toSeriesSummary(
-        channelId: Long,
-        channelTitle: String
-    ): com.ntv2.app.feature.media.domain.SeriesSummary =
-        com.ntv2.app.feature.media.domain.SeriesSummary(
-            tmdbId = tmdbId,
-            title = title,
-            posterUrl = posterUrl,
-            backdropUrl = backdropUrl,
-            genres = genres,
-            year = year,
-            trailerUrl = trailerUrl,
-            logoUrl = logoUrl,
-            seasons = seasons.map { season ->
-                com.ntv2.app.feature.media.domain.SeasonSummary(
-                    number = season.number,
-                    episodes = season.episodes.map { it.toSummary(channelId, channelTitle, this) }
-                )
-            }
-        )
-
     private fun scheduleSearch(query: String) {
         searchDebounceJob?.cancel()
         searchDebounceJob = viewModelScope.launch {
@@ -2062,52 +1917,5 @@ class MediaLibraryViewModel(
             progress = progress,
             partCount = partCount
         )
-    }
-}
-
-class MediaLibraryViewModelFactory(
-    private val mediaRepository: MediaRepository,
-    private val channelRepository: ChannelRepository,
-    private val settingsRepository: SettingsRepository,
-    private val progressStore: PlaybackProgressStore,
-    private val userLibraryRepository: UserLibraryRepository? = null,
-    private val mediaDetailsCache: MediaDetailsCache,
-    private val gridStep: Int = 2,
-    private val searchIndexRepository: com.ntv2.app.feature.media.data.index.SearchIndexRepository? = null,
-    private val catalogSearch: com.ntv2.app.feature.media.data.index.CatalogSearch? = null,
-    private val videoPrefetcher: com.ntv2.app.core.player.prefetch.VideoPrefetcher? = null,
-    private val maxRetainedItems: Int = MAX_RETAINED_ITEMS,
-    private val mediaReporter: com.ntv2.app.feature.media.data.report.MediaReporter? = null,
-    private val upNextQueue: com.ntv2.app.feature.media.domain.UpNextQueue? = null,
-    private val multiPartPreparer: com.ntv2.app.feature.media.domain.MultiPartPreparer? = null,
-    // Eventos media_open/search_empty (null = sem telemetria, ex.: testes).
-    private val telemetry: com.ntv2.app.core.backend.telemetry.Telemetry? = null,
-    private val trailerPreviewRemote: () -> Boolean = { true },
-    private val kidsMaxRating: kotlinx.coroutines.flow.Flow<Int?>? = null
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(MediaLibraryViewModel::class.java)) {
-            return MediaLibraryViewModel(
-                mediaRepository = mediaRepository,
-                channelRepository = channelRepository,
-                settingsRepository = settingsRepository,
-                progressStore = progressStore,
-                userLibraryRepository = userLibraryRepository,
-                mediaDetailsCache = mediaDetailsCache,
-                gridStep = gridStep,
-                searchIndexRepository = searchIndexRepository,
-                catalogSearch = catalogSearch,
-                videoPrefetcher = videoPrefetcher,
-                mediaReporter = mediaReporter,
-                maxRetainedItems = maxRetainedItems,
-                upNextQueue = upNextQueue,
-                multiPartPreparer = multiPartPreparer,
-                telemetry = telemetry,
-                trailerPreviewRemote = trailerPreviewRemote,
-                kidsMaxRating = kidsMaxRating
-            ) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }
 }

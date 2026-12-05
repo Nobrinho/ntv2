@@ -490,11 +490,7 @@ internal fun MediaCard(
     // um instante com nenhum card em destaque (e o zIndex caía antes da hora),
     // o que dava a impressão de a grade tremer.
     // State (sem `by`): lido só no graphicsLayer/desenho, então a animação de foco não recompõe o card.
-    val focusFraction = animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(if (animationsEnabled) com.ntv2.app.core.ui.FOCUS_ANIM_MS else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "card-focus"
-    )
+    val focusFraction = rememberFocusFraction(focused, animationsEnabled)
     Box(
         modifier = modifier
             // Contínuo: sem "salto" de camada ao trocar o foco.
@@ -503,10 +499,7 @@ internal fun MediaCard(
             // escala e não rola a tela por causa do zoom.
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .graphicsLayer {
-                val sc = 1f + (com.ntv2.app.core.ui.BRAND_FOCUS_SCALE - 1f) * focusFraction.value
-                scaleX = sc; scaleY = sc
-            }
+            .focusZoom(focusFraction)
             // Sem título abaixo: o card inteiro é a "capa" (clip, borda e aro); com título abaixo (celular),
             // só a capa recebe esse acabamento e o nome fica solto embaixo, como no protótipo.
             .then(if (titleBelow) Modifier else Modifier.cardFrame(showTitle, focusFraction))
@@ -648,6 +641,40 @@ private fun androidx.compose.foundation.layout.BoxScope.PlaceholderTitle(title: 
     }
 }
 
+/** Fração 0..1 do foco, a mesma curva dos cards da grade (fileiras, chips e grade animam igual). */
+@Composable
+internal fun rememberFocusFraction(focused: Boolean, animationsEnabled: Boolean): androidx.compose.runtime.State<Float> =
+    animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(if (animationsEnabled) com.ntv2.app.core.ui.FOCUS_ANIM_MS else 0, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "card-focus"
+    )
+
+/** Zoom do foco lido só no desenho (não recompõe). Vem DEPOIS do foco/clique, como na grade. */
+internal fun Modifier.focusZoom(focus: androidx.compose.runtime.State<Float>): Modifier = graphicsLayer {
+    val sc = 1f + (com.ntv2.app.core.ui.BRAND_FOCUS_SCALE - 1f) * focus.value
+    scaleX = sc; scaleY = sc
+}
+
+/** Aro de foco da grade (verde + contorno escuro) com fade, por cima do conteúdo; [idle] é a borda em repouso. */
+internal fun Modifier.focusRing(focus: androidx.compose.runtime.State<Float>, radius: androidx.compose.ui.unit.Dp, idle: Color): Modifier =
+    drawWithContent {
+        drawContent()
+        val f = focus.value
+        val r = radius.toPx()
+        if (f < 1f) {
+            val line = 1.dp.toPx()
+            drawRoundRect(
+                color = idle.copy(alpha = idle.alpha * (1f - f)),
+                topLeft = androidx.compose.ui.geometry.Offset(line / 2, line / 2),
+                size = androidx.compose.ui.geometry.Size(size.width - line, size.height - line),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius((r - line / 2).coerceAtMost(size.minDimension / 2)),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(line)
+            )
+        }
+        if (f > 0f) drawFocusRing(size, f, r)
+    }
+
 /** Acabamento da capa: raio do protótipo, fundo do foco, borda sutil em repouso e aro (sem animações). */
 private fun Modifier.cardFrame(filled: Boolean, focus: androidx.compose.runtime.State<Float>): Modifier = this
     .clip(CardShape)
@@ -710,21 +737,17 @@ internal fun LibraryTabSelector(
 private fun LibraryTabChip(label: String, active: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = com.ntv2.app.core.ui.BrandShapes.Pill
+    // Mesma transição dos cards da grade: zoom e aro com fade.
+    val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
     Box(
         modifier = Modifier
-            .clip(shape)
+            .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
+            .focusZoom(focus)
+            .clip(shape)
             .background(if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.Fill)
-            .border(
-                if (focused) 2.dp else 1.dp,
-                when {
-                    focused -> com.ntv2.app.core.ui.BrandColors.Accent
-                    active -> FOCUS_ACCENT
-                    else -> com.ntv2.app.core.ui.BrandColors.BorderSubtle
-                },
-                shape
-            )
+            .focusRing(focus, 16.dp, if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.BorderSubtle)
             .height(32.dp)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center

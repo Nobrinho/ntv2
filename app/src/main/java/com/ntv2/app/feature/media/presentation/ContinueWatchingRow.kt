@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -367,18 +368,21 @@ internal fun PosterCard(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val gliding = glideActive()
     val shape = RoundedCornerShape(radius)
     val cover = (media.posterPath ?: media.thumbnailPath)?.let { com.ntv2.app.core.ui.gridCoverUrl(it) }
+    // Mesma transição dos cards da grade "Todos os títulos": zoom e aro com fade, na frente dos vizinhos.
+    val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
     Box(
         modifier = modifier
             .width(width)
             .height(width * 3 / 2)
-            .glideTarget(radius)
-            .clip(shape)
+            .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
+            .focusZoom(focus)
+            .clip(shape)
             .background(com.ntv2.app.core.ui.BrandColors.SurfaceAlt)
+            .focusRing(focus, radius, com.ntv2.app.core.ui.BrandColors.BorderSubtle)
     ) {
         if (showCovers && cover != null) {
             AsyncImage(
@@ -404,14 +408,6 @@ internal fun PosterCard(
                 PosterBadge(badge, Modifier.align(Alignment.BottomStart).padding(8.dp))
             }
         }
-        // Contorno sutil do protótipo em repouso; azul no foco (quando o anel deslizante não está ativo).
-        Box(
-            Modifier.matchParentSize().border(
-                if (focused && !gliding) 2.dp else 1.dp,
-                if (focused && !gliding) BRAND_ACCENT else com.ntv2.app.core.ui.BrandColors.BorderSubtle,
-                shape
-            )
-        )
     }
 }
 

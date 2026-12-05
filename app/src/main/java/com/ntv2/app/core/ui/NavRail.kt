@@ -85,7 +85,8 @@ fun RailColumn(
             ) {
                 Column(
                     // Rolável só como salvaguarda em telas muito baixas; nos tamanhos normais tudo cabe.
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    // A área rolável corta o que sai dela: a folga deixa o zoom e o aro do 1º/último item à vista.
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     content = content

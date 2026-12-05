@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.composed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -309,8 +311,29 @@ internal fun LazyMediaGrid(
             ) {
                 val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan =
                     { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
-                headerBlocks.forEach { b -> item(key = b.key, span = full, contentType = b.contentType) { b.content() } }
-                items(items = items, key = { it.mediaId }, contentType = { if (it.posterPath != null) 0 else 1 }) { card(it) }
+                // Rolagem por seção: o foco que entra num bloco (destaque, Continuar, fileira) alinha o topo dele
+                // (com o título) no topo da grade. Sem isso a tela rolava só o mínimo para o card e cortava o
+                // destaque e os títulos. A 1ª linha da grade alinha o título "Todos os títulos".
+                fun Modifier.alignSectionOnFocus(index: Int): Modifier = composed {
+                    var had by remember { mutableStateOf(false) }
+                    onFocusChanged { f ->
+                        if (f.hasFocus && !had) scope.launch {
+                            // Um quadro depois: o "bring into view" do card começa após o foco e cancelaria esta rolagem.
+                            androidx.compose.runtime.withFrameNanos { }
+                            gridState.fixed.animateScrollToItem(index)
+                        }
+                        had = f.hasFocus
+                    }
+                }
+                headerBlocks.forEachIndexed { i, b ->
+                    item(key = b.key, span = full, contentType = b.contentType) {
+                        Box(Modifier.alignSectionOnFocus(i)) { b.content() }
+                    }
+                }
+                val titleIndex = headerBlocks.indexOfLast { it.contentType == "title" }
+                itemsIndexed(items = items, key = { _, it -> it.mediaId }, contentType = { _, it -> if (it.posterPath != null) 0 else 1 }) { i, media ->
+                    if (titleIndex >= 0 && i < columns) Box(Modifier.alignSectionOnFocus(titleIndex)) { card(media) } else card(media)
+                }
                 if (hasMore) item(key = "load-more", span = full) { loadMore() }
             }
         } else LazyVerticalStaggeredGrid(

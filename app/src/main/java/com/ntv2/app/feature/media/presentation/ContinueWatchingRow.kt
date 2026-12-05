@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -101,13 +102,14 @@ internal fun ContinueWatchingRow(
         LibrarySectionTitle("Continuar assistindo", useTvLayout)
         LazyRow(
             state = listState,
+            modifier = if (useTvLayout) Modifier.bleedHorizontal(FOCUS_BLEED) else Modifier,
             // Celular: a rolagem para com um card encostado na margem (snap).
             flingBehavior = if (useTvLayout) androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
                 else rememberSnapFlingBehavior(listState),
             // Celular: mesmo espaço da grade (grid de 8pt).
             horizontalArrangement = Arrangement.spacedBy(if (useTvLayout) 12.dp else PHONE_GRID_GAP),
             // Folga para o foco (escala + brilho) da TV não ser cortado.
-            contentPadding = PaddingValues(vertical = if (useTvLayout) 6.dp else 0.dp)
+            contentPadding = PaddingValues(horizontal = if (useTvLayout) FOCUS_BLEED else 0.dp, vertical = if (useTvLayout) 6.dp else 0.dp)
         ) {
             itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
                 ContinueCard(
@@ -307,12 +309,14 @@ internal fun PosterTrackRow(
         val carousel = phoneLibrary && com.ntv2.app.core.ui.motionEnabled()
         LazyRow(
             state = listState,
+            // Respiro lateral para o zoom/aro do 1º e do último pôster, sem desalinhar da grade e do título.
+            modifier = if (useTvLayout) Modifier.bleedHorizontal(FOCUS_BLEED) else Modifier,
             // Biblioteca no celular: a rolagem para com um pôster encostado na margem (snap).
             flingBehavior = if (phoneLibrary) rememberSnapFlingBehavior(listState)
                 else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior(),
             // Biblioteca no celular: mesmo espaço da grade (grid de 8pt). Detalhes e TV seguem com 12.
             horizontalArrangement = Arrangement.spacedBy(if (libraryStyle && !useTvLayout) PHONE_GRID_GAP else 12.dp),
-            contentPadding = PaddingValues(vertical = if (libraryStyle && !useTvLayout) 0.dp else 6.dp)
+            contentPadding = PaddingValues(horizontal = if (useTvLayout) FOCUS_BLEED else 0.dp, vertical = if (libraryStyle && !useTvLayout) 0.dp else 6.dp)
         ) {
             itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
                 if (libraryStyle) {
@@ -519,4 +523,17 @@ private fun remainingLabel(media: MediaCardUi): String? {
     val remainingSeconds = (media.durationSeconds * (1f - media.progress)).toInt()
     if (remainingSeconds <= 0) return null
     return "faltam ${durationLabel(remainingSeconds)}"
+}
+
+/** Folga lateral das fileiras para o zoom de foco (1,07×) e o aro não serem cortados nas pontas. */
+internal val FOCUS_BLEED = 10.dp
+
+/** Mede [bleed] mais largo de cada lado e desloca para fora: o conteúdo continua alinhado ao pai. */
+internal fun Modifier.bleedHorizontal(bleed: androidx.compose.ui.unit.Dp): Modifier = this.layout { measurable, constraints ->
+    val extra = bleed.roundToPx() * 2
+    val c = if (constraints.hasBoundedWidth)
+        constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra) else constraints
+    val p = measurable.measure(c)
+    val w = (p.width - extra).coerceAtLeast(0)
+    layout(w, p.height) { p.place(-extra / 2, 0) }
 }

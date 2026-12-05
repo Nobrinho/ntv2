@@ -91,7 +91,9 @@ class DefaultPlaybackCoordinator(
      * Pausou ou parou: a sincronização sobe o último progresso (o do pause é gravado no próximo ciclo
      * do salvamento periódico, por isso quem escuta espera um pouco antes de enviar).
      */
-    private val onPlaybackSettled: () -> Unit = {}
+    private val onPlaybackSettled: () -> Unit = {},
+    /** O aparelho tem decodificador de Dolby Vision para este formato? (senão DV7 vira HEVC) */
+    private val supportsDolbyVision: (androidx.media3.common.Format) -> Boolean = { false }
 ) : PlaybackCoordinator {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -305,7 +307,7 @@ class DefaultPlaybackCoordinator(
         // DV perfil 7 sem decodificador DV no aparelho vira HEVC (camada base); senão tocava só o áudio.
         val mediaSource = ProgressiveMediaSource.Factory(
             dataSourceFactory,
-            DolbyVisionFallbackExtractorsFactory(DefaultExtractorsFactory())
+            DolbyVisionFallbackExtractorsFactory(DefaultExtractorsFactory(), supportsDolbyVision)
         ).createMediaSource(mediaItem)
 
         playerInstance.setMediaSource(mediaSource)

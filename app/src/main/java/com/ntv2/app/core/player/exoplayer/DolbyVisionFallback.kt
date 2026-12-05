@@ -2,6 +2,7 @@
 
 package com.ntv2.app.core.player.exoplayer
 
+import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -55,16 +56,16 @@ object DolbyVisionFallback {
     }
 
     /** Algum decodificador de DV do aparelho aceita este formato? Falha na consulta = não. */
-    fun deviceDecodesDolbyVision(format: Format): Boolean = runCatching {
+    fun deviceDecodesDolbyVision(context: Context, format: Format): Boolean = runCatching {
         MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false)
-            .any { it.isFormatSupported(format) }
+            .any { it.isFormatSupported(context, format) }
     }.getOrDefault(false)
 }
 
 /** Envolve um [ExtractorsFactory] para que as trilhas DV perfil 7 sem suporte saiam como HEVC. */
 class DolbyVisionFallbackExtractorsFactory(
     private val delegate: ExtractorsFactory,
-    private val supportsDolbyVision: (Format) -> Boolean = DolbyVisionFallback::deviceDecodesDolbyVision
+    private val supportsDolbyVision: (Format) -> Boolean
 ) : ExtractorsFactory {
     override fun createExtractors(): Array<Extractor> =
         delegate.createExtractors().map { FallbackExtractor(it, supportsDolbyVision) }.toTypedArray()

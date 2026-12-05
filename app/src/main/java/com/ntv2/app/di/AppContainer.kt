@@ -313,6 +313,9 @@ class DefaultAppContainer(
             },
             onPlaybackSettled = {
                 notifyPersonalizationChange(com.ntv2.app.core.backend.sync.LocalChange.PLAYBACK_SETTLED)
+            },
+            supportsDolbyVision = { format ->
+                com.ntv2.app.core.player.exoplayer.DolbyVisionFallback.deviceDecodesDolbyVision(appContext, format)
             }
         )
     }

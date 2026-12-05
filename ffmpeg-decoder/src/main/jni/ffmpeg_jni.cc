@@ -38,27 +38,6 @@ extern "C" {
 #define LOGD(...) \
   ((void)__android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__))
 
-#define LIBRARY_FUNC(RETURN_TYPE, NAME, ...)                                   \
-  extern "C" {                                                                 \
-  JNIEXPORT RETURN_TYPE                                                        \
-      Java_androidx_media3_decoder_ffmpeg_FfmpegLibrary_##NAME(JNIEnv *env,    \
-                                                               jobject thiz,   \
-                                                               ##__VA_ARGS__); \
-  }                                                                            \
-  JNIEXPORT RETURN_TYPE                                                        \
-      Java_androidx_media3_decoder_ffmpeg_FfmpegLibrary_##NAME(                \
-          JNIEnv *env, jobject thiz, ##__VA_ARGS__)
-
-#define AUDIO_DECODER_FUNC(RETURN_TYPE, NAME, ...)                   \
-  extern "C" {                                                       \
-  JNIEXPORT RETURN_TYPE                                              \
-      Java_androidx_media3_decoder_ffmpeg_FfmpegAudioDecoder_##NAME( \
-          JNIEnv *env, jobject thiz, ##__VA_ARGS__);                 \
-  }                                                                  \
-  JNIEXPORT RETURN_TYPE                                              \
-      Java_androidx_media3_decoder_ffmpeg_FfmpegAudioDecoder_##NAME( \
-          JNIEnv *env, jobject thiz, ##__VA_ARGS__)
-
 #define ERROR_STRING_BUFFER_LENGTH 256
 
 // Output format corresponding to AudioFormat.ENCODING_PCM_16BIT.
@@ -66,29 +45,31 @@ static const AVSampleFormat OUTPUT_FORMAT_PCM_16BIT = AV_SAMPLE_FMT_S16;
 // Output format corresponding to AudioFormat.ENCODING_PCM_FLOAT.
 static const AVSampleFormat OUTPUT_FORMAT_PCM_FLOAT = AV_SAMPLE_FMT_FLT;
 
+// LINT.IfChange
 static const int AUDIO_DECODER_ERROR_INVALID_DATA = -1;
 static const int AUDIO_DECODER_ERROR_OTHER = -2;
+// LINT.ThenChange(../java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java)
 
 static jmethodID growOutputBufferMethod;
 
 /**
  * Returns the AVCodec with the specified name, or NULL if it is not available.
  */
-const AVCodec *getCodecByName(JNIEnv *env, jstring codecName);
+const AVCodec* getCodecByName(JNIEnv* env, jstring codecName);
 
 /**
  * Allocates and opens a new AVCodecContext for the specified codec, passing the
  * provided extraData as initialization data for the decoder if it is non-NULL.
  * Returns the created context.
  */
-AVCodecContext *createContext(JNIEnv *env, const AVCodec *codec,
+AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
                               jbyteArray extraData, jboolean outputFloat,
                               jint rawSampleRate, jint rawChannelCount);
 
 struct GrowOutputBufferCallback {
-  uint8_t *operator()(int requiredSize) const;
+  uint8_t* operator()(int requiredSize) const;
 
-  JNIEnv *env;
+  JNIEnv* env;
   jobject thiz;
   jobject decoderOutputBuffer;
 };
@@ -98,8 +79,8 @@ struct GrowOutputBufferCallback {
  * written, or a negative AUDIO_DECODER_ERROR constant value in the case of an
  * error.
  */
-int decodePacket(AVCodecContext *context, AVPacket *packet,
-                 uint8_t *outputBuffer, int outputSize,
+int decodePacket(AVCodecContext* context, AVPacket* packet,
+                 uint8_t* outputBuffer, int outputSize,
                  GrowOutputBufferCallback growBuffer);
 
 /**
@@ -110,52 +91,29 @@ int transformError(int errorNumber);
 /**
  * Outputs a log message describing the avcodec error number.
  */
-void logError(const char *functionName, int errorNumber);
+void logError(const char* functionName, int errorNumber);
 
 /**
  * Releases the specified context.
  */
-void releaseContext(AVCodecContext *context);
+void releaseContext(AVCodecContext* context);
 
-jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-  JNIEnv *env;
-  if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-    LOGE("JNI_OnLoad: GetEnv failed");
-    return -1;
-  }
-  jclass clazz =
-      env->FindClass("androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder");
-  if (!clazz) {
-    LOGE("JNI_OnLoad: FindClass failed");
-    return -1;
-  }
-  growOutputBufferMethod =
-      env->GetMethodID(clazz, "growOutputBuffer",
-                       "(Landroidx/media3/decoder/"
-                       "SimpleDecoderOutputBuffer;I)Ljava/nio/ByteBuffer;");
-  if (!growOutputBufferMethod) {
-    LOGE("JNI_OnLoad: GetMethodID failed");
-    return -1;
-  }
-  return JNI_VERSION_1_6;
-}
-
-LIBRARY_FUNC(jstring, ffmpegGetVersion) {
+jstring ffmpegGetVersion(JNIEnv* env, jobject thiz) {
   return env->NewStringUTF(LIBAVCODEC_IDENT);
 }
 
-LIBRARY_FUNC(jint, ffmpegGetInputBufferPaddingSize) {
+jint ffmpegGetInputBufferPaddingSize(JNIEnv* env, jobject thiz) {
   return (jint)AV_INPUT_BUFFER_PADDING_SIZE;
 }
 
-LIBRARY_FUNC(jboolean, ffmpegHasDecoder, jstring codecName) {
+jboolean ffmpegHasDecoder(JNIEnv* env, jobject thiz, jstring codecName) {
   return getCodecByName(env, codecName) != NULL;
 }
 
-AUDIO_DECODER_FUNC(jlong, ffmpegInitialize, jstring codecName,
-                   jbyteArray extraData, jboolean outputFloat,
-                   jint rawSampleRate, jint rawChannelCount) {
-  const AVCodec *codec = getCodecByName(env, codecName);
+jlong ffmpegInitialize(JNIEnv* env, jobject thiz, jstring codecName,
+                       jbyteArray extraData, jboolean outputFloat,
+                       jint rawSampleRate, jint rawChannelCount) {
+  const AVCodec* codec = getCodecByName(env, codecName);
   if (!codec) {
     LOGE("Codec not found.");
     return 0L;
@@ -164,9 +122,9 @@ AUDIO_DECODER_FUNC(jlong, ffmpegInitialize, jstring codecName,
                               rawChannelCount);
 }
 
-AUDIO_DECODER_FUNC(jint, ffmpegDecode, jlong context, jobject inputData,
-                   jint inputSize, jobject decoderOutputBuffer,
-                   jobject outputData, jint outputSize) {
+jint ffmpegDecode(JNIEnv* env, jobject thiz, jlong context, jobject inputData,
+                  jint inputSize, jobject decoderOutputBuffer,
+                  jobject outputData, jint outputSize) {
   if (!context) {
     LOGE("Context must be non-NULL.");
     return -1;
@@ -183,9 +141,9 @@ AUDIO_DECODER_FUNC(jint, ffmpegDecode, jlong context, jobject inputData,
     LOGE("Invalid output buffer length: %d", outputSize);
     return -1;
   }
-  uint8_t *inputBuffer = (uint8_t *)env->GetDirectBufferAddress(inputData);
-  uint8_t *outputBuffer = (uint8_t *)env->GetDirectBufferAddress(outputData);
-  AVPacket *packet = av_packet_alloc();
+  uint8_t* inputBuffer = (uint8_t*)env->GetDirectBufferAddress(inputData);
+  uint8_t* outputBuffer = (uint8_t*)env->GetDirectBufferAddress(outputData);
+  AVPacket* packet = av_packet_alloc();
   if (!packet) {
     LOGE("Failed to allocate packet.");
     return -1;
@@ -193,13 +151,13 @@ AUDIO_DECODER_FUNC(jint, ffmpegDecode, jlong context, jobject inputData,
   packet->data = inputBuffer;
   packet->size = inputSize;
   const int ret =
-      decodePacket((AVCodecContext *)context, packet, outputBuffer, outputSize,
+      decodePacket((AVCodecContext*)context, packet, outputBuffer, outputSize,
                    GrowOutputBufferCallback{env, thiz, decoderOutputBuffer});
   av_packet_free(&packet);
   return ret;
 }
 
-uint8_t *GrowOutputBufferCallback::operator()(int requiredSize) const {
+uint8_t* GrowOutputBufferCallback::operator()(int requiredSize) const {
   jobject newOutputData = env->CallObjectMethod(
       thiz, growOutputBufferMethod, decoderOutputBuffer, requiredSize);
   if (env->ExceptionCheck()) {
@@ -207,27 +165,28 @@ uint8_t *GrowOutputBufferCallback::operator()(int requiredSize) const {
     env->ExceptionDescribe();
     return nullptr;
   }
-  return static_cast<uint8_t *>(env->GetDirectBufferAddress(newOutputData));
+  return static_cast<uint8_t*>(env->GetDirectBufferAddress(newOutputData));
 }
 
-AUDIO_DECODER_FUNC(jint, ffmpegGetChannelCount, jlong context) {
+jint ffmpegGetChannelCount(JNIEnv* env, jobject thiz, jlong context) {
   if (!context) {
     LOGE("Context must be non-NULL.");
     return -1;
   }
-  return ((AVCodecContext *)context)->ch_layout.nb_channels;
+  return ((AVCodecContext*)context)->ch_layout.nb_channels;
 }
 
-AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
+jint ffmpegGetSampleRate(JNIEnv* env, jobject thiz, jlong context) {
   if (!context) {
     LOGE("Context must be non-NULL.");
     return -1;
   }
-  return ((AVCodecContext *)context)->sample_rate;
+  return ((AVCodecContext*)context)->sample_rate;
 }
 
-AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
-  AVCodecContext *context = (AVCodecContext *)jContext;
+jlong ffmpegReset(JNIEnv* env, jobject thiz, jlong jContext,
+                  jbyteArray extraData) {
+  AVCodecContext* context = (AVCodecContext*)jContext;
   if (!context) {
     LOGE("Tried to reset without a context.");
     return 0L;
@@ -235,16 +194,16 @@ AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
 
   AVCodecID codecId = context->codec_id;
   if (codecId == AV_CODEC_ID_TRUEHD) {
+    jboolean outputFloat =
+        (jboolean)(context->request_sample_fmt == OUTPUT_FORMAT_PCM_FLOAT);
     // Release and recreate the context if the codec is TrueHD.
     // TODO: Figure out why flushing doesn't work for this codec.
     releaseContext(context);
-    const AVCodec *codec = avcodec_find_decoder(codecId);
+    const AVCodec* codec = avcodec_find_decoder(codecId);
     if (!codec) {
       LOGE("Unexpected error finding codec %d.", codecId);
       return 0L;
     }
-    jboolean outputFloat =
-        (jboolean)(context->request_sample_fmt == OUTPUT_FORMAT_PCM_FLOAT);
     return (jlong)createContext(env, codec, extraData, outputFloat,
                                 /* rawSampleRate= */ -1,
                                 /* rawChannelCount= */ -1);
@@ -254,26 +213,26 @@ AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
   return (jlong)context;
 }
 
-AUDIO_DECODER_FUNC(void, ffmpegRelease, jlong context) {
+void ffmpegRelease(JNIEnv* env, jobject thiz, jlong context) {
   if (context) {
-    releaseContext((AVCodecContext *)context);
+    releaseContext((AVCodecContext*)context);
   }
 }
 
-const AVCodec *getCodecByName(JNIEnv *env, jstring codecName) {
+const AVCodec* getCodecByName(JNIEnv* env, jstring codecName) {
   if (!codecName) {
     return NULL;
   }
-  const char *codecNameChars = env->GetStringUTFChars(codecName, NULL);
-  const AVCodec *codec = avcodec_find_decoder_by_name(codecNameChars);
+  const char* codecNameChars = env->GetStringUTFChars(codecName, NULL);
+  const AVCodec* codec = avcodec_find_decoder_by_name(codecNameChars);
   env->ReleaseStringUTFChars(codecName, codecNameChars);
   return codec;
 }
 
-AVCodecContext *createContext(JNIEnv *env, const AVCodec *codec,
+AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
                               jbyteArray extraData, jboolean outputFloat,
                               jint rawSampleRate, jint rawChannelCount) {
-  AVCodecContext *context = avcodec_alloc_context3(codec);
+  AVCodecContext* context = avcodec_alloc_context3(codec);
   if (!context) {
     LOGE("Failed to allocate context.");
     return NULL;
@@ -284,13 +243,13 @@ AVCodecContext *createContext(JNIEnv *env, const AVCodec *codec,
     jsize size = env->GetArrayLength(extraData);
     context->extradata_size = size;
     context->extradata =
-        (uint8_t *)av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
+        (uint8_t*)av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
     if (!context->extradata) {
       LOGE("Failed to allocate extradata.");
       releaseContext(context);
       return NULL;
     }
-    env->GetByteArrayRegion(extraData, 0, size, (jbyte *)context->extradata);
+    env->GetByteArrayRegion(extraData, 0, size, (jbyte*)context->extradata);
   }
   if (context->codec_id == AV_CODEC_ID_PCM_MULAW ||
       context->codec_id == AV_CODEC_ID_PCM_ALAW) {
@@ -307,8 +266,8 @@ AVCodecContext *createContext(JNIEnv *env, const AVCodec *codec,
   return context;
 }
 
-int decodePacket(AVCodecContext *context, AVPacket *packet,
-                 uint8_t *outputBuffer, int outputSize,
+int decodePacket(AVCodecContext* context, AVPacket* packet,
+                 uint8_t* outputBuffer, int outputSize,
                  GrowOutputBufferCallback growBuffer) {
   int result = 0;
   // Queue input data.
@@ -321,7 +280,7 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
   // Dequeue output data until it runs out.
   int outSize = 0;
   while (true) {
-    AVFrame *frame = av_frame_alloc();
+    AVFrame* frame = av_frame_alloc();
     if (!frame) {
       LOGE("Failed to allocate output frame.");
       return AUDIO_DECODER_ERROR_INVALID_DATA;
@@ -343,7 +302,7 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
     int sampleCount = frame->nb_samples;
     int dataSize = av_samples_get_buffer_size(NULL, channelCount, sampleCount,
                                               sampleFormat, 1);
-    SwrContext *resampleContext = static_cast<SwrContext *>(context->opaque);
+    SwrContext* resampleContext = static_cast<SwrContext*>(context->opaque);
     if (!resampleContext) {
       result =
           swr_alloc_set_opts2(&resampleContext,             // ps
@@ -387,7 +346,7 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
       }
     }
     result = swr_convert(resampleContext, &outputBuffer, bufferOutSize,
-                         (const uint8_t **)frame->data, frame->nb_samples);
+                         (const uint8_t**)frame->data, frame->nb_samples);
     av_frame_free(&frame);
     if (result < 0) {
       logError("swr_convert", result);
@@ -410,21 +369,86 @@ int transformError(int errorNumber) {
                                             : AUDIO_DECODER_ERROR_OTHER;
 }
 
-void logError(const char *functionName, int errorNumber) {
-  char *buffer = (char *)malloc(ERROR_STRING_BUFFER_LENGTH * sizeof(char));
+void logError(const char* functionName, int errorNumber) {
+  char* buffer = (char*)malloc(ERROR_STRING_BUFFER_LENGTH * sizeof(char));
   av_strerror(errorNumber, buffer, ERROR_STRING_BUFFER_LENGTH);
   LOGE("Error in %s: %s", functionName, buffer);
   free(buffer);
 }
 
-void releaseContext(AVCodecContext *context) {
+void releaseContext(AVCodecContext* context) {
   if (!context) {
     return;
   }
-  SwrContext *swrContext;
-  if ((swrContext = (SwrContext *)context->opaque)) {
+  SwrContext* swrContext;
+  if ((swrContext = (SwrContext*)context->opaque)) {
     swr_free(&swrContext);
     context->opaque = NULL;
   }
   avcodec_free_context(&context);
+}
+
+jint JNI_OnLoad(JavaVM* vm, void* reserved) {
+  JNIEnv* env;
+  if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+    LOGE("JNI_OnLoad: GetEnv failed");
+    return -1;
+  }
+  jclass clazz =
+      env->FindClass("androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder");
+  if (!clazz) {
+    LOGE("JNI_OnLoad: FindClass failed");
+    return -1;
+  }
+  growOutputBufferMethod =
+      env->GetMethodID(clazz, "growOutputBuffer",
+                       "(Landroidx/media3/decoder/"
+                       "SimpleDecoderOutputBuffer;I)Ljava/nio/ByteBuffer;");
+  if (!growOutputBufferMethod) {
+    LOGE("JNI_OnLoad: GetMethodID failed");
+    return -1;
+  }
+  static const JNINativeMethod kFfmpegAudioDecoderMethods[] = {
+      {"ffmpegInitialize", "(Ljava/lang/String;[BZII)J",
+       reinterpret_cast<void*>(ffmpegInitialize)},
+      {"ffmpegDecode",
+       "(JLjava/nio/ByteBuffer;ILandroidx/media3/decoder/"
+       "SimpleDecoderOutputBuffer;Ljava/nio/ByteBuffer;I)I",
+       reinterpret_cast<void*>(ffmpegDecode)},
+      {"ffmpegGetChannelCount", "(J)I",
+       reinterpret_cast<void*>(ffmpegGetChannelCount)},
+      {"ffmpegGetSampleRate", "(J)I",
+       reinterpret_cast<void*>(ffmpegGetSampleRate)},
+      {"ffmpegReset", "(J[B)J", reinterpret_cast<void*>(ffmpegReset)},
+      {"ffmpegRelease", "(J)V", reinterpret_cast<void*>(ffmpegRelease)},
+  };
+  if (env->RegisterNatives(clazz, kFfmpegAudioDecoderMethods,
+                           sizeof(kFfmpegAudioDecoderMethods) /
+                               sizeof(kFfmpegAudioDecoderMethods[0])) < 0) {
+    LOGE("JNI_OnLoad: RegisterNatives failed for FfmpegAudioDecoder");
+    return -1;
+  }
+
+  jclass libraryClazz =
+      env->FindClass("androidx/media3/decoder/ffmpeg/FfmpegLibrary");
+  if (!libraryClazz) {
+    LOGE("JNI_OnLoad: FindClass failed for FfmpegLibrary");
+    return -1;
+  }
+  static const JNINativeMethod kFfmpegLibraryMethods[] = {
+      {"ffmpegGetVersion", "()Ljava/lang/String;",
+       reinterpret_cast<void*>(ffmpegGetVersion)},
+      {"ffmpegGetInputBufferPaddingSize", "()I",
+       reinterpret_cast<void*>(ffmpegGetInputBufferPaddingSize)},
+      {"ffmpegHasDecoder", "(Ljava/lang/String;)Z",
+       reinterpret_cast<void*>(ffmpegHasDecoder)},
+  };
+  if (env->RegisterNatives(libraryClazz, kFfmpegLibraryMethods,
+                           sizeof(kFfmpegLibraryMethods) /
+                               sizeof(kFfmpegLibraryMethods[0])) < 0) {
+    LOGE("JNI_OnLoad: RegisterNatives failed for FfmpegLibrary");
+    return -1;
+  }
+
+  return JNI_VERSION_1_6;
 }

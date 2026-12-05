@@ -181,7 +181,7 @@ internal fun MyListHistoryOverlay(
                                 entry = entry,
                                 showCovers = showCovers,
                                 onContinue = { onContinue(entry.card) },
-                                removeFocus = removeFocus.getOrPut(entry.card.mediaId) { FocusRequester() },
+                                removeFocus = remember(entry.card.mediaId) { removeFocus.getOrPut(entry.card.mediaId) { FocusRequester() } },
                                 onRemove = { removeEntry(entry.card.mediaId) }
                             )
                         }

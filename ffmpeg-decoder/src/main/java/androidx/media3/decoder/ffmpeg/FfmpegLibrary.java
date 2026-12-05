@@ -50,7 +50,7 @@ public final class FfmpegLibrary {
   /**
    * Override the names of the FFmpeg native libraries. If an application wishes to call this
    * method, it must do so before calling any other method defined by this class, and before
-   * instantiating a {@link FfmpegAudioRenderer} or {@link ExperimentalFfmpegVideoRenderer}
+   * instantiating a {@link FfmpegAudioRenderer}
    * instance.
    *
    * @param libraries The names of the FFmpeg native libraries.
@@ -131,6 +131,7 @@ public final class FfmpegLibrary {
       case MimeTypes.AUDIO_TRUEHD:
         return "truehd";
       case MimeTypes.AUDIO_DTS:
+      case MimeTypes.AUDIO_DTS_EXPRESS:
       case MimeTypes.AUDIO_DTS_HD:
         return "dca";
       case MimeTypes.AUDIO_VORBIS:

@@ -155,7 +155,6 @@ fun MediaLibraryScreen(
     // identidade (robusto ao corte do topo pelo teto de itens).
     var lastIdBeforeLoad by remember { mutableStateOf<String?>(null) }
     val gridState = rememberLibraryGridState()
-    val seriesGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     // Canal cuja 1ª página já foi posicionada no topo. A grade guarda a rolagem entre canais; sem
     // isso, trocar de canal abria o novo na altura em que o anterior estava (e já disparava o
     // "carregar mais" do novo canal, parecendo continuar a página anterior).
@@ -186,14 +185,22 @@ fun MediaLibraryScreen(
     // Alguma tecla já foi apertada nesta tela: o foco automático no destaque não disputa com o usuário.
     val userKeyPressed = remember { booleanArrayOf(false) }
 
-    // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
-    // como na grade paginada (card sem duração conhecida fica). O foco usa sempre a grade exibida.
-    val unified = state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL && state.catalogChannel && state.homeGrid.isNotEmpty()
+    // Canal com índice: uma grade só (a do índice) nas 3 abas, filtrada por filme/série, sem paginação.
+    // A duração mínima vale como na grade paginada (card sem duração conhecida fica). Canal sem índice
+    // segue com a lista paginada do Telegram. O foco usa sempre a grade exibida.
+    val unified = state.catalogChannel && state.homeGrid.isNotEmpty()
     val homeItems = remember(state.homeGrid, state.minDurationMinutes) {
         val min = state.minDurationMinutes * 60
         state.homeGrid.filter { it.durationSeconds <= 0 || it.durationSeconds >= min }
     }
-    val gridItems = if (unified) homeItems else state.items
+    val tabItems = remember(homeItems, state.libraryTab) {
+        when (state.libraryTab) {
+            com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL -> homeItems
+            com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES -> homeItems.filterNot { it.isSeries }
+            com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES -> homeItems.filter { it.isSeries }
+        }
+    }
+    val gridItems = if (unified) tabItems else state.items
 
     // Poda o mapa de FocusRequester quando a lista encolhe/troca (canal novo, teto de cards): sem
     // isto ele só crescia durante a sessão. Cards ainda na lista mantêm o mesmo requester.
@@ -276,26 +283,6 @@ fun MediaLibraryScreen(
         }
     }
 
-    // Devolve o foco a um card de SÉRIE (grade de séries). Sem cards, cai na barra de ações.
-    fun focusSeriesCard(seriesId: String?) {
-        scope.launch {
-            val series = state.series
-            val id = seriesId?.takeIf { wanted -> series.any { "series_${it.tmdbId}" == wanted } }
-                ?: series.firstOrNull()?.let { "series_${it.tmdbId}" }
-            val index = series.indexOfFirst { "series_${it.tmdbId}" == id }
-            if (id != null && index >= 0 &&
-                seriesGridState.layoutInfo.visibleItemsInfo.none { it.index == index }
-            ) {
-                runCatching { seriesGridState.scrollToItem(index) }
-            }
-            withFrameNanos { }
-            withFrameNanos { }
-            val ok = id?.let { cardFocusRequesters[it] }
-                ?.let { r -> runCatching { r.requestFocus() }.isSuccess } ?: false
-            if (!ok) runCatching { initialActionsFocus.requestFocus() }
-        }
-    }
-
     // Detalhes na tela (abriu, trocou de título ou voltou do player): relê o progresso salvo, para o
     // "Continuar" bater com o ponto de onde o player retoma — venha a série/filme de onde vier (grade,
     // busca, recomendação, trilha Continuar).
@@ -345,13 +332,7 @@ fun MediaLibraryScreen(
         if (searching || detailsMedia != null || seriesDetails != null) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
-        if (heroShown) {
-            focusHero()
-        } else if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
-            focusSeriesCard(lastFocusedSeriesId)
-        } else {
-            focusCard(lastFocusedCard[0])
-        }
+        if (heroShown) focusHero() else focusCard(lastFocusedCard[0])
     }
 
     // Cancelou o "Fechar o aplicativo?": volta ao card (ou ao rail) onde o foco estava.
@@ -784,27 +765,7 @@ fun MediaLibraryScreen(
                 val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridContent: @Composable () -> Unit = {
-                if (state.libraryTab == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) {
-                    LazySeriesGrid(
-                        series = state.series,
-                        showCovers = state.showCovers,
-                        state = seriesGridState,
-                        focusRequesterFor = { id -> cardFocusRequesters.getOrPut(id) { FocusRequester() } },
-                        onCardFocused = { id -> lastFocusedSeriesId = id },
-                        cardLoadingStyle = state.cardLoadingStyle,
-                        animationsEnabled = state.animationsEnabled,
-                        onSeriesClick = { s ->
-                            seriesFromSearch = false
-                            lastFocusedSeriesId = "series_${s.tmdbId}"
-                            openSeriesTmdbId = s.tmdbId
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = gridPadding,
-                        horizontalGap = gridHGap,
-                        verticalGap = gridVGap,
-                        titleBelow = !useTvLayout
-                    )
-                } else when {
+                when {
                     state.isLoading && !unified -> MediaGridSkeleton(
                         showCovers = state.showCovers,
                         modifier = Modifier.fillMaxSize()
@@ -911,7 +872,7 @@ fun MediaLibraryScreen(
                             onCardClick = { media ->
                                 if (unified) {
                                     // Série abre o overlay; filme completa os detalhes pelo índice.
-                                    if (media.mediaId.startsWith("series_")) openRecommendation(media)
+                                    if (media.isSeries) openFromTrack(null, media)
                                     else { openDetails(media); detailsReturnTrack = null }
                                 } else {
                                 viewModel.onAction(MediaLibraryAction.VideoFocused(media.mediaId))
@@ -1282,8 +1243,7 @@ fun MediaLibraryScreen(
                         seriesFromSearch -> searching = true
                         track != null -> focusTrackCard(track, lastFocusedSeriesId ?: "")
                         // Na grade única o card da série está na grade comum.
-                        unified -> focusCard(lastFocusedSeriesId)
-                        else -> focusSeriesCard(lastFocusedSeriesId)
+                        else -> focusCard(lastFocusedSeriesId)
                     }
                 }
             )

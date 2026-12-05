@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<!-- Só roda script do próprio site e do supabase-js fixado; só conversa com o Supabase (o local é para testes). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://bqslneydlhhpzhejovod.supabase.co wss://bqslneydlhhpzhejovod.supabase.co http://127.0.0.1:54321 http://localhost:54321; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#0B0D10">
 <link rel="icon" href="../favicon.ico" sizes="any">
 <title>Admin — NBR Play</title>
@@ -107,7 +109,8 @@
 </header>
 <main id="app"><p class="muted">Carregando…</p></main>
 <dialog id="dlg"></dialog>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<!-- supabase.js é o arquivo publicado no npm (o .min.js é gerado pelo jsDelivr e não tem hash estável). -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="admin.js"></script>
 </body>
 </html>

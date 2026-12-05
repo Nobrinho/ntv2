@@ -143,6 +143,16 @@ jint ffmpegDecode(JNIEnv* env, jobject thiz, jlong context, jobject inputData,
   }
   uint8_t* inputBuffer = (uint8_t*)env->GetDirectBufferAddress(inputData);
   uint8_t* outputBuffer = (uint8_t*)env->GetDirectBufferAddress(outputData);
+  // Buffer não-direto devolve NULL; tamanho maior que a capacidade leria/escreveria fora dele.
+  if (!inputBuffer || !outputBuffer) {
+    LOGE("Input and output buffers must be direct.");
+    return -1;
+  }
+  if (inputSize > env->GetDirectBufferCapacity(inputData) ||
+      outputSize > env->GetDirectBufferCapacity(outputData)) {
+    LOGE("Buffer size exceeds capacity.");
+    return -1;
+  }
   AVPacket* packet = av_packet_alloc();
   if (!packet) {
     LOGE("Failed to allocate packet.");
@@ -242,8 +252,9 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
   if (extraData) {
     jsize size = env->GetArrayLength(extraData);
     context->extradata_size = size;
+    // av_mallocz: o FFmpeg exige o padding do extradata zerado.
     context->extradata =
-        (uint8_t*)av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
+        (uint8_t*)av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
     if (!context->extradata) {
       LOGE("Failed to allocate extradata.");
       releaseContext(context);
@@ -345,7 +356,8 @@ int decodePacket(AVCodecContext* context, AVPacket* packet,
         return AUDIO_DECODER_ERROR_OTHER;
       }
     }
-    result = swr_convert(resampleContext, &outputBuffer, bufferOutSize,
+    // out_count é em amostras por canal (antes recebia bytes e anunciava espaço maior que o real).
+    result = swr_convert(resampleContext, &outputBuffer, outSamples,
                          (const uint8_t**)frame->data, frame->nb_samples);
     av_frame_free(&frame);
     if (result < 0) {

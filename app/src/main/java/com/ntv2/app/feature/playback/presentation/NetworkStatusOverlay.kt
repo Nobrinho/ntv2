@@ -46,7 +46,7 @@ internal fun NetworkStatusOverlay(
     speedBytesPerSec: Long,
     downloadedBytes: Long,
     expectedBytes: Long?,
-    positionMs: Long,
+    positionMs: () -> Long,
     bufferedMs: Long,
     playbackState: PlaybackState,
     connectionReady: Boolean,
@@ -68,7 +68,7 @@ internal fun NetworkStatusOverlay(
         PlaybackState.Paused -> "Pausado"
         else -> "—"
     }
-    val bufferAheadMs = (bufferedMs - positionMs).coerceAtLeast(0L)
+    val bufferAheadMs = (bufferedMs - positionMs()).coerceAtLeast(0L)
     val percent = expectedBytes?.takeIf { it > 0L }?.let { (downloadedBytes.toDouble() / it * 100.0) }
     val loadedText = buildString {
         append(formatBytes(downloadedBytes))

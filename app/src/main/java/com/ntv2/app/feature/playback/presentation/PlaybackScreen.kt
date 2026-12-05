@@ -339,7 +339,8 @@ fun PlaybackScreen(
             seekFeedbackMs = 0L
         }
     }
-    val displayPositionMs = pendingSeekMs ?: positionMs
+    // Função, não valor: a posição muda 2x/s e só quem desenha o tempo deve ler (e recompor).
+    fun displayPositionMs() = pendingSeekMs ?: positionMs
 
     // "Voltar" duas vezes para sair (TV), quando os controles estão ocultos.
     var backArmed by remember { mutableStateOf(false) }
@@ -614,7 +615,7 @@ fun PlaybackScreen(
                         animationsEnabled = animationsEnabled,
                         tracks = state.snapshot.tracks,
                         isPlaying = state.snapshot.isPlaying,
-                        positionMs = displayPositionMs,
+                        positionMs = displayPositionMs(),
                         bufferedMs = state.snapshot.bufferedPositionMs,
                         durationMs = durationMs,
                         scrubberFocus = scrubberFocus,
@@ -629,7 +630,7 @@ fun PlaybackScreen(
                         onSeek = { delta -> seekBy(delta) },
                         onTapSeek = { delta -> tapSeek(delta) },
                         onSeekTo = { position -> seekTo(position) },
-                        onRestart = { seekBy(-displayPositionMs) },
+                        onRestart = { seekBy(-displayPositionMs()) },
                         onToggle = { togglePlay(); controlsNonce++ },
                         onOpenAudio = { pickerFromSettings = false; trackPicker = TrackPicker.Audio },
                         onOpenSubtitle = { pickerFromSettings = false; trackPicker = TrackPicker.Subtitle },
@@ -715,7 +716,7 @@ fun PlaybackScreen(
                 speedBytesPerSec = state.networkSpeedBytesPerSec,
                 downloadedBytes = state.snapshot.downloadedBytes,
                 expectedBytes = state.snapshot.expectedBytes,
-                positionMs = displayPositionMs,
+                positionMs = { displayPositionMs() },
                 bufferedMs = state.snapshot.bufferedPositionMs,
                 playbackState = state.snapshot.state,
                 connectionReady = state.connectionReady,

@@ -107,7 +107,7 @@ internal fun ContinueWatchingRow(
             // Folga para o foco (escala + brilho) da TV não ser cortado.
             contentPadding = PaddingValues(vertical = if (useTvLayout) 6.dp else 0.dp)
         ) {
-            itemsIndexed(items, key = { _, it -> it.mediaId }) { index, media ->
+            itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
                 ContinueCard(
                     media = media,
                     showCovers = showCovers,
@@ -296,7 +296,7 @@ internal fun PosterTrackRow(
             horizontalArrangement = Arrangement.spacedBy(if (libraryStyle && !useTvLayout) PHONE_GRID_GAP else 12.dp),
             contentPadding = PaddingValues(vertical = if (libraryStyle && !useTvLayout) 0.dp else 6.dp)
         ) {
-            itemsIndexed(items, key = { _, it -> it.mediaId }) { index, media ->
+            itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
                 if (libraryStyle) {
                     Column(
                         modifier = Modifier.width(posterWidth).carouselItem(listState, index, shownAt, carousel),

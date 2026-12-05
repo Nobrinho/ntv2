@@ -1,0 +1,55 @@
+name: Migração do banco
+
+# Roda o AppDatabaseMigrationTest num emulador quando o banco muda. Antes só rodava à mão: uma
+# migração quebrada só aparecia no aparelho do usuário, apagando favoritos/progresso.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/schemas/**"
+      - "app/src/main/java/com/ntv2/app/core/database/**"
+      - "app/src/androidTest/**"
+  pull_request:
+    paths:
+      - "app/schemas/**"
+      - "app/src/main/java/com/ntv2/app/core/database/**"
+      - "app/src/androidTest/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "migration-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  room-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Configurar Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # O emulador precisa de KVM no runner do GitHub.
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Teste de migração no emulador
+        uses: ReactiveCircus/android-emulator-runner@e93c997dcab69054e999e3924af3d21c4a736e13 # v2.9.0
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          script: bash ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ntv2.app.core.database.AppDatabaseMigrationTest

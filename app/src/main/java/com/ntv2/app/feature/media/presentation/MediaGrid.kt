@@ -808,7 +808,7 @@ internal fun LazySeriesGrid(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             verticalArrangement = Arrangement.spacedBy(verticalGap)
         ) {
-            items(items = series, key = { "series_${it.tmdbId}" }) { s ->
+            items(items = series, key = { "series_${it.tmdbId}" }, contentType = { "series" }) { s ->
                 val id = "series_${s.tmdbId}"
                 SeriesGridCard(
                     series = s,

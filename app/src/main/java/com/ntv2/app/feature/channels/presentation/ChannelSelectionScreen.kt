@@ -250,7 +250,7 @@ private fun ChannelSelectionPhone(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(state.channels, key = { it.id }) { item ->
+                    items(state.channels, key = { it.id }, contentType = { "channel" }) { item ->
                         ChannelRowCard(
                             title = item.title,
                             avatarPath = item.avatarPath,
@@ -382,7 +382,7 @@ private fun ChannelSelectionTv(
                     // Folga para o anel de foco não ser cortado na borda da grade.
                     contentPadding = PaddingValues(4.dp)
                 ) {
-                    items(state.channels, key = { it.id }) { item ->
+                    items(state.channels, key = { it.id }, contentType = { "channel" }) { item ->
                         val first = item.id == state.channels.first().id
                         ChannelGridCard(
                             title = item.title,

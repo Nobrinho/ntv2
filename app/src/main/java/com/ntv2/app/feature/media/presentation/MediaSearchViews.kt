@@ -112,7 +112,7 @@ internal fun TouchSearchResultsGrid(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 24.dp, end = 24.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(visibleSeries, key = { "series_${it.tmdbId}" }) { s ->
+        items(visibleSeries, key = { "series_${it.tmdbId}" }, contentType = { "series" }) { s ->
             SearchResultRow(
                 title = s.title,
                 meta = s.searchMeta(),
@@ -123,7 +123,7 @@ internal fun TouchSearchResultsGrid(
                 onClick = { onSeriesSelect(s) }
             )
         }
-        items(visibleResults, key = { it.mediaId }) { media ->
+        items(visibleResults, key = { it.mediaId }, contentType = { "media" }) { media ->
             SearchResultRow(
                 title = media.title,
                 meta = media.searchMeta(),
@@ -204,7 +204,7 @@ internal fun SearchResultsList(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        itemsIndexed(visibleSeries, key = { _, s -> "series_${s.tmdbId}" }) { i, s ->
+        itemsIndexed(visibleSeries, key = { _, s -> "series_${s.tmdbId}" }, contentType = { _, _ -> "series" }) { i, s ->
             TvSearchPoster(
                 cover = if (showCovers) (s.posterUrl ?: s.backdropUrl)?.let { com.ntv2.app.core.ui.gridCoverUrl(it) } else null,
                 title = s.title,
@@ -212,7 +212,7 @@ internal fun SearchResultsList(
                 onClick = { onSeriesSelect(s) }
             )
         }
-        itemsIndexed(visibleResults, key = { _, m -> m.mediaId }) { j, media ->
+        itemsIndexed(visibleResults, key = { _, m -> m.mediaId }, contentType = { _, _ -> "media" }) { j, media ->
             TvSearchPoster(
                 cover = if (showCovers) (media.posterPath ?: media.thumbnailPath)?.let { com.ntv2.app.core.ui.gridCoverUrl(it) } else null,
                 title = media.title,

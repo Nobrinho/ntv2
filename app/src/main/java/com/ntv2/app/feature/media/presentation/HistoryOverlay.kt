@@ -176,7 +176,7 @@ internal fun MyListHistoryOverlay(
                         item(key = "h_$label") {
                             MyStuffDayLabel(label, useTvLayout = true, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
                         }
-                        items(rows, key = { it.card.mediaId }) { entry ->
+                        items(rows, key = { it.card.mediaId }, contentType = { "history" }) { entry ->
                             HistoryRow(
                                 entry = entry,
                                 showCovers = showCovers,

@@ -18,12 +18,8 @@ class Ntv2Application : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         appContainer = DefaultAppContainer(this)
-        // Limpeza automática do armazenamento (órfãos de sessões anteriores + tetos de cache).
-        appContainer.storageJanitor.start()
         registerForegroundWatcher()
         startBackend()
-        // Sincroniza a personalização na abertura (no-op com o backend desligado).
-        appContainer.personalizationSync?.requestNow()
     }
 
     /**
@@ -34,6 +30,12 @@ class Ntv2Application : Application(), ImageLoaderFactory {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
         val telemetry = appContainer.telemetryLogger
         scope.launch {
+            // Fora da main: montar estes dois constrói TDLib, Room, perfis (SharedPreferences) e HTTP,
+            // o que atrasava a 1ª tela na abertura a frio do Fire TV.
+            // Limpeza automática do armazenamento (órfãos de sessões anteriores + tetos de cache).
+            appContainer.storageJanitor.start()
+            // Sincroniza a personalização na abertura (no-op com o backend desligado).
+            appContainer.personalizationSync?.requestNow()
             runCatching { appContainer.remoteConfigRepository.refresh() }
             // Catálogo local: na abertura (com atraso, para não disputar com a biblioteca) e a cada 6 h.
             appContainer.catalogSync?.start(scope) { result ->

@@ -1,45 +1,44 @@
 package com.ntv2.app.core.ui
 
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.paint
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.ntv2.app.R
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
 
-/** Fundos sem logo do brand kit: "glow" para login/onboarding, "minimal" para o resto das telas. */
-enum class BrandBackdropKind { Glow, Minimal, Gradient }
+/**
+ * Fundos da marca, desenhados por código (antes eram imagens de 240×135 esticadas, que pixelavam na TV):
+ * - [Gradient]: o mesmo "mesh" parado da biblioteca (entrada, canais, busca), sem emenda ao trocar de tela;
+ * - [Minimal]: degradê vertical escuro com grão (configurações).
+ */
+enum class BrandBackdropKind { Minimal, Gradient }
 
-/** Preenche a área do pai (cover), com a versão retrato ou paisagem conforme a proporção. */
+/** Preenche a área do pai. */
 @Composable
 fun BoxWithConstraintsScope.BrandBackdrop(kind: BrandBackdropKind) {
-    val portrait = maxHeight > maxWidth
-    val res = when (kind) {
-        BrandBackdropKind.Glow -> if (portrait) R.drawable.bg_glow_port else R.drawable.bg_glow_land
-        BrandBackdropKind.Minimal -> if (portrait) R.drawable.bg_minimal_port else R.drawable.bg_minimal_land
-        BrandBackdropKind.Gradient -> if (portrait) R.drawable.bg_gradient_port else R.drawable.bg_gradient_land
-    }
-    Image(
-        painter = painterResource(res),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize()
-    )
+    Box(Modifier.fillMaxSize().brandBackdrop(kind))
 }
 
-/** Versão em Modifier (cover), para raízes que não têm escopo de BoxWithConstraints; retrato/paisagem pela tela. */
+/** Versão em Modifier, para raízes sem escopo de BoxWithConstraints. */
 @Composable
-fun Modifier.brandBackdrop(kind: BrandBackdropKind): Modifier {
-    val cfg = LocalConfiguration.current
-    val portrait = cfg.screenHeightDp > cfg.screenWidthDp
-    val res = when (kind) {
-        BrandBackdropKind.Glow -> if (portrait) R.drawable.bg_glow_port else R.drawable.bg_glow_land
-        BrandBackdropKind.Minimal -> if (portrait) R.drawable.bg_minimal_port else R.drawable.bg_minimal_land
-        BrandBackdropKind.Gradient -> if (portrait) R.drawable.bg_gradient_port else R.drawable.bg_gradient_land
+fun Modifier.brandBackdrop(kind: BrandBackdropKind): Modifier = when (kind) {
+    BrandBackdropKind.Gradient -> brandMeshBackdrop(animate = false)
+    BrandBackdropKind.Minimal -> {
+        val grain = rememberGrainBrush()
+        drawWithCache {
+            val bg = BrandColors.Background
+            val v = Brush.verticalGradient(
+                0f to BrandColors.Surface.copy(alpha = 0.55f).compositeOver(bg),
+                0.55f to bg,
+                1f to androidx.compose.ui.graphics.Color(0xFF05070B)
+            )
+            onDrawBehind {
+                drawRect(v)
+                drawRect(grain, alpha = 0.05f)
+            }
+        }
     }
-    return this.paint(painterResource(res), contentScale = ContentScale.Crop)
 }

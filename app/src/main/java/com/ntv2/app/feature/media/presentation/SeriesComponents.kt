@@ -125,7 +125,8 @@ internal fun SeriesTvSeasonChip(
             .background(if (selected) BrandColors.Accent else BrandColors.Fill)
             .then(
                 when {
-                    focused && !gliding -> Modifier.border(2.dp, BrandColors.Accent, shape)
+                    // Selecionada já é accent: com foco, anel branco para aparecer.
+                    focused && !gliding -> Modifier.border(2.dp, if (selected) Color.White else BrandColors.Accent, shape)
                     selected -> Modifier
                     else -> Modifier.border(1.dp, BrandColors.BorderSubtle, shape)
                 }
@@ -228,9 +229,9 @@ private fun MediaItemSummary.seriesEpisodeSubtitle(): String? {
 }
 
 /**
- * Cartão de episódio 2.14. Celular: padding 10, miniatura 112×68 (raio 10), raio 14; em andamento
- * fundo accent@7% e contorno 2 accent. TV: padding 7, miniatura 112×63 (raio 7), raio 10, altura 77,
- * foco pelo anel da tela. Toque longo (celular) abre as opções do episódio.
+ * Cartão de episódio 2.14 (celular): padding 10, miniatura 112×68 (raio 10), raio 14; em andamento
+ * fundo accent@7% e contorno 2 accent. Toque abre/fecha os detalhes; toque longo abre as opções.
+ * (TV e tablet usam a fileira/lista de SeriesDetailsWide, sem expandir.)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -238,7 +239,6 @@ internal fun SeriesEpisodeCard(
     episode: MediaItemSummary,
     progress: Float,
     showCovers: Boolean,
-    tv: Boolean,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     /** Card aberto: mostra os detalhes do episódio e os botões de assistir. */
@@ -246,34 +246,12 @@ internal fun SeriesEpisodeCard(
     animationsEnabled: Boolean = true,
     onPlay: () -> Unit = {},
     onRestart: (() -> Unit)? = null,
-    /**
-     * Navegação por teclas (TV / controle): o card abre ao receber o foco ([onFocusIn]) e o OK reproduz.
-     * Sem isso (toque), o OK/toque abre ou fecha os detalhes.
-     */
-    focusMode: Boolean = false,
-    onFocusIn: () -> Unit = {},
-    /** OK/toque no card (fora do [focusMode]): abre ou fecha os detalhes (não toca direto). */
     onClick: () -> Unit
 ) {
     val state = seriesEpisodeState(progress)
     val current = state == SeriesEpisodeState.Current
-    var focused by remember { mutableStateOf(false) }
-    val gliding = glideActive()
-    val radius = if (tv) 10.dp else 14.dp
-    val shape = RoundedCornerShape(radius)
-    val bg = when {
-        current -> BrandColors.Accent.copy(alpha = if (tv) 0.08f else 0.07f)
-        tv && focused -> BrandColors.SurfaceAlt
-        else -> BrandColors.Surface
-    }
-    val (borderW, borderC) = when {
-        tv && focused && !gliding -> 2.dp to BrandColors.Accent
-        !tv && current -> 2.dp to BrandColors.Accent
-        tv && current -> 1.dp to BrandColors.Accent.copy(alpha = 0.4f)
-        else -> 1.dp to BrandColors.BorderSubtle
-    }
-    // Ao abrir, traz o card INTEIRO para a área visível: a rolagem por foco só garante o cabeçalho, e o
-    // card que cresce para baixo (último da lista) ficava cortado no rodapé.
+    val shape = RoundedCornerShape(14.dp)
+    // Ao abrir, traz o card INTEIRO para a área visível (o último da lista crescia para fora da tela).
     val bringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     androidx.compose.runtime.LaunchedEffect(expanded) {
         if (!expanded) return@LaunchedEffect
@@ -284,25 +262,15 @@ internal fun SeriesEpisodeCard(
         modifier = modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoView)
-            .onFocusChanged { if (focusMode && it.hasFocus) onFocusIn() }
-            // TV: o card INTEIRO é o alvo de foco (anel e clique). No cabeçalho, o anel deslizante ficava
-            // só em volta da linha de cima e não acompanhava os detalhes abertos.
-            .then(if (tv) Modifier.glideTarget(radius).onFocusChanged { focused = it.isFocused } else Modifier)
             .clip(shape)
-            .then(if (tv) Modifier.combinedClickable(onClick = if (focusMode) onPlay else onClick, onLongClick = onLongClick) else Modifier)
-            .background(if (expanded) BrandColors.SurfaceAlt else bg)
-            .border(borderW, borderC, shape)
+            .background(if (expanded) BrandColors.SurfaceAlt else if (current) BrandColors.Accent.copy(alpha = 0.07f) else BrandColors.Surface)
+            .border(if (current) 2.dp else 1.dp, if (current) BrandColors.Accent else BrandColors.BorderSubtle, shape)
     ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (tv) Modifier.heightIn(min = 77.dp)
-                else Modifier
-                    .onFocusChanged { focused = it.isFocused }
-                    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            )
-            .padding(if (tv) 7.dp else 10.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -312,22 +280,21 @@ internal fun SeriesEpisodeCard(
             showCovers = showCovers,
             showTrack = current,
             width = 112,
-            height = if (tv) 63 else 68,
-            radius = if (tv) 7 else 10
+            height = 68,
+            radius = 10
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 episode.seriesEpisodeTitle(),
                 style = NbrType.Secondary.copy(fontWeight = FontWeight.Bold),
                 color = SeriesText,
-                maxLines = if (tv) 1 else 2,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             episode.seriesEpisodeSubtitle()?.takeIf { !expanded }?.let {
                 Text(
                     it,
-                    style = if (tv) NbrType.Caption.copy(fontSize = 10.sp, lineHeight = 13.5.sp)
-                    else NbrType.Caption.copy(fontSize = 11.sp, lineHeight = 14.85.sp),
+                    style = NbrType.Caption.copy(fontSize = 11.sp, lineHeight = 14.85.sp),
                     color = BrandColors.TextMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -353,13 +320,13 @@ internal fun SeriesEpisodeCard(
         exit = if (animationsEnabled) androidx.compose.animation.shrinkVertically(tween(180)) + fadeOut(tween(180))
             else androidx.compose.animation.ExitTransition.None
     ) {
-        SeriesEpisodeDetails(episode, progress, tv, onPlay, onRestart, focusMode)
+        SeriesEpisodeDetails(episode, progress, onPlay, onRestart)
     }
     }
 }
 
 /** "S01E03 · 12/05/2024 · 58min · FHD · Dublado" (partes ausentes somem). */
-private fun MediaItemSummary.episodeFacts(): String = listOfNotNull(
+internal fun MediaItemSummary.episodeFacts(): String = listOfNotNull(
     if (seasonNumber != null && episodeNumber != null) "S%02dE%02d".format(seasonNumber, episodeNumber) else null,
     airDate?.takeIf { it.length >= 10 }?.let { "${it.substring(8, 10)}/${it.substring(5, 7)}/${it.substring(0, 4)}" },
     durationSeconds.takeIf { it > 0 }?.let { durationLabel(it) },
@@ -372,15 +339,11 @@ private fun MediaItemSummary.episodeFacts(): String = listOfNotNull(
 private fun SeriesEpisodeDetails(
     episode: MediaItemSummary,
     progress: Float,
-    tv: Boolean,
     onPlay: () -> Unit,
-    onRestart: (() -> Unit)?,
-    /** Aberto pelo foco: o OK do cabeçalho já reproduz, então o foco fica no cabeçalho e sem "Assistir". */
-    focusMode: Boolean = false
+    onRestart: (() -> Unit)?
 ) {
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(episode.mediaId) {
-        if (focusMode) return@LaunchedEffect
         // O botão entra junto com a animação: tenta por alguns quadros até pegar o foco.
         repeat(10) {
             if (runCatching { playFocus.requestFocus() }.isSuccess) return@LaunchedEffect
@@ -396,17 +359,10 @@ private fun SeriesEpisodeDetails(
             Text(it, style = NbrType.Caption.copy(fontWeight = FontWeight.SemiBold), color = BrandColors.TextSecondary)
         }
         episode.synopsis?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            Text(
-                it,
-                style = if (tv) NbrType.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp) else NbrType.Secondary,
-                color = BrandColors.TextSecondary
-            )
+            Text(it, style = NbrType.Secondary, color = BrandColors.TextSecondary)
         }
-        if (!focusMode || (started && onRestart != null)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!focusMode) com.ntv2.app.core.ui.BrandButton(
-                onClick = onPlay,
-                modifier = Modifier.focusRequester(playFocus)
-            ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.ntv2.app.core.ui.BrandButton(onClick = onPlay, modifier = Modifier.focusRequester(playFocus)) {
                 Icon(NbrIcons.PlayFilled, contentDescription = null, tint = BrandColors.OnCta, modifier = Modifier.size(14.dp))
                 com.ntv2.app.core.ui.BrandButtonLabel(if (started) "Continuar" else "Assistir")
             }
@@ -422,7 +378,7 @@ private fun SeriesEpisodeDetails(
 
 /** Miniatura do episódio com o escurecimento do 2.7 e, em andamento, trilho 4 + barra accent. */
 @Composable
-private fun SeriesEpisodeThumb(
+internal fun SeriesEpisodeThumb(
     episode: MediaItemSummary,
     progress: Float,
     showCovers: Boolean,

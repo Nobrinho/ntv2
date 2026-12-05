@@ -1218,8 +1218,8 @@ fun MediaLibraryScreen(
                 lastWatchedEpisodeId = state.seriesLastWatched[series.tmdbId],
                 onSelectSeason = { n -> viewModel.onAction(MediaLibraryAction.SelectSeason(series.tmdbId, n)) },
                 showCovers = state.showCovers,
-                // Episódio abrindo: sai o trailer (nunca toca junto com o player do app).
-                trailerPreviewEnabled = state.trailerPreviewEnabled && !state.isOpeningVideo,
+                isFavorite = state.favoriteIds.contains("series_${series.tmdbId}"),
+                onToggleFavorite = { viewModel.onAction(MediaLibraryAction.ToggleSeriesFavorite(series)) },
                 animationsEnabled = state.animationsEnabled,
                 onPlayEpisode = { ep, following ->
                     viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)

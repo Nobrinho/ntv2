@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
-import com.ntv2.app.feature.media.presentation.trailer.DetailsTrailerBackdrop
 import com.ntv2.app.core.ui.BrandButton
 import com.ntv2.app.core.ui.BrandButtonLabel
 import com.ntv2.app.core.ui.BrandButtonStyle
@@ -111,15 +110,16 @@ internal fun SeriesDetailsOverlay(
     onFilterClick: (SearchFilter) -> Unit = {},
     onRestartEpisode: ((MediaItemSummary, List<MediaItemSummary>) -> Unit)? = null,
     episodeReportSender: ((MediaItemSummary) -> ReportSender)? = null,
-    // Configuração local + flag remota já combinadas (MediaLibraryUiState.trailerPreviewEnabled).
-    trailerPreviewEnabled: Boolean = false,
+    // Minha lista (null = sem o botão).
+    isFavorite: Boolean? = null,
+    onToggleFavorite: () -> Unit = {},
     animationsEnabled: Boolean = true
 ) {
     BackHandler(enabled = true) { onClose() }
     val adaptiveInfo = rememberAdaptiveLayoutInfo()
     val isTv = adaptiveInfo.useTvLayout
-    // Com controle/teclado: o episódio abre ao receber o foco e o OK reproduz.
-    val episodeFocusMode = isTv && adaptiveInfo.hasKeyNavigation
+    // TV de verdade: abas de temporada e fileira de episódios por D-pad. Tablet deitado: lista por toque.
+    val episodeFocusMode = adaptiveInfo.isTv
 
     val seasons = series.seasons.filter { it.episodes.isNotEmpty() }
     val ordered = remember(series.tmdbId) {
@@ -138,10 +138,7 @@ internal fun SeriesDetailsOverlay(
     // Episódio com os detalhes abertos (OK no card abre; Voltar fecha antes de sair da série).
     var expandedEpisode by remember(series.tmdbId) { mutableStateOf<String?>(null) }
     BackHandler(enabled = expandedEpisode != null && !episodeFocusMode) { expandedEpisode = null }
-    // Prévia do trailer visível (TV): o logo encolhe para sair de cima do vídeo.
-    var trailerShowing by remember(series.tmdbId) { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
-    val seasonsFocus = remember { FocusRequester() }
     val hasSeasonRow = seasons.size > 1
     // TV: o botão pode não estar anexado no 1º frame; tenta por alguns frames até pegar.
     LaunchedEffect(series.tmdbId) {
@@ -160,22 +157,7 @@ internal fun SeriesDetailsOverlay(
         com.ntv2.app.feature.media.presentation.trailer.YouTubeIds.videoId(series.trailerUrl)
     }
     var trailerOpen by remember(series.tmdbId) { mutableStateOf(false) }
-    // Igual aos detalhes do filme: o botão "Trailer" assume a prévia em andamento (mesmo WebView, sem
-    // recarregar nem voltar ao início) e a tela cheia acontece no lugar, com a interface sumindo.
-    val trailerHandle = remember(series.tmdbId) { com.ntv2.app.feature.media.presentation.trailer.TrailerHandle() }
-    // Depois de ver em tela cheia, a prévia não volta a tocar nesta abertura.
-    var trailerWatched by remember(series.tmdbId) { mutableStateOf(false) }
-    var trailerInPlace by remember(series.tmdbId) { mutableStateOf(false) }
-    val openTrailer: () -> Unit = {
-        trailerVideoId?.let { id ->
-            trailerHandle.handoff = trailerHandle.canHandOff(id)
-            trailerInPlace = trailerHandle.handoff
-            trailerWatched = true
-            trailerOpen = true
-        }
-    }
-    val hideUi = trailerOpen && trailerInPlace
-    val previewOn = trailerPreviewEnabled && (if (trailerOpen) trailerInPlace else !trailerWatched)
+    val openTrailer: () -> Unit = { if (trailerVideoId != null) trailerOpen = true }
     // Ao fechar a tela cheia o foco volta ao botão principal. Pedido um quadro depois: enquanto a
     // tela cheia existe, o foco preso nela recusa o pedido e ia parar no "Voltar".
     var restoreFocusAfterTrailer by remember { mutableStateOf(false) }
@@ -198,177 +180,26 @@ internal fun SeriesDetailsOverlay(
             .trapFocus()
     ) {
         if (isTv) {
-            // Fundo: capa em tela cheia com degradê horizontal bg@98% → bg@85% (45%) → bg@60%.
-            SeriesBackdrop(
-                series, showCovers, Modifier.fillMaxSize(),
-                trailerPreviewEnabled = previewOn,
-                animationsEnabled = animationsEnabled,
-                onTrailerVisible = { trailerShowing = it },
-                trailerHandle = trailerHandle,
-                hideScrim = hideUi
+            SeriesDetailsWide(
+                series = series,
+                seasons = seasons,
+                current = current,
+                episodeProgress = episodeProgress,
+                nextEpisode = nextEpisode,
+                showCovers = showCovers,
+                keyNav = episodeFocusMode,
+                playFocus = playFocus,
+                watchedIn = ::watchedIn,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
+                onTrailer = if (trailerVideoId != null) openTrailer else null,
+                onPlay = { ep -> onPlayEpisode(ep, followingOf(ep)) },
+                onEpisodeOptions = { optionsFor = it },
+                onSelectSeason = onSelectSeason,
+                onOpenSeasonSheet = { seasonSheet = true },
+                onFilterClick = onFilterClick,
+                onClose = onClose
             )
-            // ── TV: duas colunas com handshake de foco entre painéis (→ entra na lista, ← volta) ──
-            val listFocus = remember { FocusRequester() }
-            val backFocus = remember { FocusRequester() }
-            val episodes = current?.episodes.orEmpty()
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // Tela cheia no lugar: a interface some por cima do vídeo (continua composta).
-                    .graphicsLayer { alpha = if (hideUi) 0f else 1f }
-                    .padding(horizontal = 40.dp, vertical = 32.dp),
-                horizontalArrangement = Arrangement.spacedBy(36.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(350.dp)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
-                ) {
-                    TvBackLink(
-                        onClose,
-                        Modifier
-                            .focusRequester(backFocus)
-                            .focusProperties { down = playFocus }
-                    )
-                    // Logo da série (como nos filmes); sem logo ou se falhar, o título em texto.
-                    androidx.compose.runtime.CompositionLocalProvider(LocalTrailerShowing provides trailerShowing) {
-                        DetailTitle(series.title, series.logoUrl, tv = true)
-                    }
-                    SeriesMeta(series, tv = true, onFilterClick = onFilterClick)
-                    series.overview?.let { SeriesOverview(it, tv = true) }
-                    nextEpisode?.let { ep ->
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            BrandButton(
-                                onClick = { onPlayEpisode(ep, followingOf(ep)) },
-                                // ↑ volta ao Voltar; → entra na lista (ou nos chips de temporada).
-                                modifier = Modifier
-                                    .width(260.dp)
-                                    .focusRequester(playFocus)
-                                    .focusProperties {
-                                        up = backFocus
-                                        if (episodes.isNotEmpty()) right = listFocus
-                                        else if (hasSeasonRow) right = seasonsFocus
-                                    }
-                            ) {
-                                Icon(NbrIcons.PlayFilled, contentDescription = null, tint = BrandColors.OnCta, modifier = Modifier.size(15.dp))
-                                BrandButtonLabel(playLabel(ep, episodeProgress[ep.mediaId] ?: 0f))
-                            }
-                            Text(
-                                ctaHint(ep, episodeProgress[ep.mediaId] ?: 0f, seasons),
-                                style = NbrType.Caption.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                                color = BrandColors.Accent
-                            )
-                            if (trailerVideoId != null) {
-                                BrandButton(
-                                    onClick = openTrailer,
-                                    style = BrandButtonStyle.Secondary,
-                                    modifier = Modifier
-                                        .width(260.dp)
-                                        .focusProperties { if (episodes.isNotEmpty()) right = listFocus }
-                                ) {
-                                    Icon(NbrIcons.Clapperboard, contentDescription = null, tint = SeriesText, modifier = Modifier.size(15.dp))
-                                    BrandButtonLabel("Trailer")
-                                }
-                            }
-                        }
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        // Qualquer ← nos episódios volta ao botão Assistir (coluna da esquerda).
-                        .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) {
-                                runCatching { playFocus.requestFocus() }; true
-                            } else false
-                        },
-                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
-                ) {
-                    // Muitas temporadas: um seletor "Temporada N ▾" que abre a lista (a fila de chips passava da tela).
-                    if (hasSeasonRow && seasons.size > SEASON_CHIPS_MAX) {
-                        var seasonMenu by remember { mutableStateOf(false) }
-                        val currentChip = remember { FocusRequester() }
-                        SeriesTvSeasonChip(
-                            label = "Temporada ${current?.number ?: ""}  ▾",
-                            selected = true,
-                            modifier = Modifier
-                                .focusRequester(seasonsFocus)
-                                .focusProperties { if (episodes.isNotEmpty() && !seasonMenu) down = listFocus },
-                            onClick = { seasonMenu = !seasonMenu }
-                        )
-                        if (seasonMenu) {
-                            LaunchedEffect(Unit) { runCatching { currentChip.requestFocus() } }
-                            androidx.compose.foundation.layout.FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                seasons.forEach { s ->
-                                    SeriesTvSeasonChip(
-                                        label = "Temporada ${s.number}",
-                                        selected = s.number == current?.number,
-                                        modifier = if (s.number == current?.number) Modifier.focusRequester(currentChip) else Modifier,
-                                        onClick = {
-                                            onSelectSeason(s.number)
-                                            seasonMenu = false
-                                            runCatching { seasonsFocus.requestFocus() }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    } else if (hasSeasonRow) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            seasons.forEachIndexed { index, s ->
-                                SeriesTvSeasonChip(
-                                    label = "Temporada ${s.number}",
-                                    selected = s.number == current?.number,
-                                    modifier = Modifier
-                                        .then(if (index == 0) Modifier.focusRequester(seasonsFocus) else Modifier)
-                                        .focusProperties { if (episodes.isNotEmpty()) down = listFocus },
-                                    onClick = { onSelectSeason(s.number) }
-                                )
-                            }
-                        }
-                    }
-                    SeriesSeasonProgress(watchedIn(current), episodes.size, tv = true)
-                    LazyColumn(
-                        // Saindo da lista (← para o Assistir, ↑ para as temporadas): fecha o episódio aberto pelo foco.
-                        modifier = Modifier.weight(1f, fill = false)
-                            .onFocusChanged { if (episodeFocusMode && !it.hasFocus) expandedEpisode = null },
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "episode" }) { index, ep ->
-                            SeriesEpisodeCard(
-                                episode = ep,
-                                progress = episodeProgress[ep.mediaId] ?: 0f,
-                                showCovers = showCovers,
-                                tv = true,
-                                // O 1º item ganha o alvo de foco para o → da coluna esquerda cair aqui.
-                                modifier = if (index == 0) {
-                                    Modifier
-                                        .focusRequester(listFocus)
-                                        .focusProperties { if (hasSeasonRow) up = seasonsFocus }
-                                } else Modifier,
-                                expanded = expandedEpisode == ep.mediaId,
-                                animationsEnabled = animationsEnabled,
-                                onPlay = { onPlayEpisode(ep, followingOf(ep)) },
-                                onRestart = onRestartEpisode?.let { r -> { r(ep, followingOf(ep)) } },
-                                focusMode = episodeFocusMode,
-                                onFocusIn = { expandedEpisode = ep.mediaId },
-                                onClick = { expandedEpisode = if (expandedEpisode == ep.mediaId) null else ep.mediaId }
-                            )
-                        }
-                    }
-                }
-            }
         } else {
             // ── Celular: coluna única rolável (16) ──
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -377,7 +208,7 @@ internal fun SeriesDetailsOverlay(
                 contentPadding = PaddingValues(bottom = navBottom + 24.dp)
             ) {
                 item(key = "hero") {
-                    SeriesHero(series, showCovers, onClose, onFilterClick, trailerPreviewEnabled && !trailerOpen && !trailerWatched, animationsEnabled)
+                    SeriesHero(series, showCovers, onClose, onFilterClick)
                 }
                 item(key = "content") {
                     Column(
@@ -440,7 +271,6 @@ internal fun SeriesDetailsOverlay(
                         episode = ep,
                         progress = episodeProgress[ep.mediaId] ?: 0f,
                         showCovers = showCovers,
-                        tv = false,
                         modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
                         onLongClick = { optionsFor = ep },
                         expanded = expandedEpisode == ep.mediaId,
@@ -452,6 +282,7 @@ internal fun SeriesDetailsOverlay(
                 }
             }
 
+        }
             // 17 — escolher temporada.
             SeriesSheet(visible = seasonSheet, title = "Temporadas", onDismiss = { seasonSheet = false }) {
                 SeriesSeasonOptions {
@@ -495,14 +326,10 @@ internal fun SeriesDetailsOverlay(
                     }
                 }
             }
-        }
         if (trailerOpen && trailerVideoId != null) {
             com.ntv2.app.feature.media.presentation.trailer.TrailerFullscreen(
                 videoId = trailerVideoId,
-                handle = trailerHandle,
                 onClose = {
-                    trailerHandle.handoff = false
-                    trailerInPlace = false
                     trailerOpen = false
                     restoreFocusAfterTrailer = true
                 }
@@ -527,12 +354,10 @@ private fun SeriesHero(
     series: SeriesSummary,
     showCovers: Boolean,
     onClose: () -> Unit,
-    onFilterClick: (SearchFilter) -> Unit,
-    trailerPreviewEnabled: Boolean = false,
-    animationsEnabled: Boolean = true
+    onFilterClick: (SearchFilter) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp)) {
-        SeriesBackdrop(series, showCovers, Modifier.matchParentSize(), portrait = true, trailerPreviewEnabled = trailerPreviewEnabled, animationsEnabled = animationsEnabled)
+        SeriesBackdrop(series, showCovers, Modifier.matchParentSize())
         // Ações no topo e título no fundo; título longo empurra o hero para baixo em vez de subir.
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
@@ -577,10 +402,10 @@ private fun SeriesHero(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesMetaLine(series: SeriesSummary, tv: Boolean, onFilterClick: (SearchFilter) -> Unit) {
+internal fun SeriesMetaLine(series: SeriesSummary, tv: Boolean, onFilterClick: (SearchFilter) -> Unit) {
     val parts = buildList {
         series.year?.let { y -> add(y.toString() to SearchFilter(SearchFilterKind.YEAR, y.toString())) }
-        series.genres.map { it.trim() }.filter { it.isNotEmpty() }.forEach { g -> add(g to SearchFilter(SearchFilterKind.GENRE, g)) }
+        series.genres.map { it.trim() }.filter { it.isNotEmpty() }.forEach { g -> add(genrePt(g) to SearchFilter(SearchFilterKind.GENRE, g)) }
     }
     if (parts.isEmpty()) return
     val style = if (tv) NbrType.Caption else NbrType.Secondary
@@ -611,16 +436,6 @@ private fun MetaLink(label: String, style: androidx.compose.ui.text.TextStyle, t
     )
 }
 
-/** TV: meta (ano · gêneros) + chips de temporadas/episódios/qualidade numa só faixa. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SeriesMeta(series: SeriesSummary, tv: Boolean, onFilterClick: (SearchFilter) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SeriesMetaLine(series, tv, onFilterClick)
-        SeriesCountChips(series, tv)
-    }
-}
-
 /** Chips informativos (não clicáveis): temporadas, episódios e qualidade. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -641,73 +456,15 @@ private fun SeriesCountChips(series: SeriesSummary, tv: Boolean) {
     }
 }
 
-/** "‹ Voltar" no topo da coluna de info da TV (12/400), focável com o anel da tela. */
+/** Capa da série no hero do celular: degradê vertical bg@33% → bg@13% (40%) → bg@93%. */
 @Composable
-private fun TvBackLink(onClose: () -> Unit, modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    val gliding = glideActive()
-    val shape = RoundedCornerShape(13.dp)
-    Row(
-        modifier = modifier
-            .height(26.dp)
-            .glideTarget(13.dp)
-            .clip(shape)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClose)
-            .background(if (focused) BrandColors.Fill else Color.Transparent)
-            .then(if (focused && !gliding) Modifier.border(2.dp, BrandColors.Accent, shape) else Modifier)
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(NbrIcons.ChevronLeft, contentDescription = null, tint = BrandColors.TextSecondary, modifier = Modifier.size(14.dp))
-        Text("Voltar", style = NbrType.Caption, color = if (focused) SeriesText else BrandColors.TextSecondary)
-    }
-}
-
-/**
- * Capa da série. TV: degradê horizontal bg@98% → bg@85% (45%) → bg@60%. Celular (hero 2.16):
- * degradê vertical bg@33% → bg@13% (40%) → bg@93%, e o bloco do título escurece até o fundo.
- */
-@Composable
-private fun SeriesBackdrop(
-    series: SeriesSummary,
-    showCovers: Boolean,
-    modifier: Modifier,
-    portrait: Boolean = false,
-    trailerPreviewEnabled: Boolean = false,
-    animationsEnabled: Boolean = true,
-    onTrailerVisible: (Boolean) -> Unit = {},
-    /** WebView da prévia compartilhado com o botão "Trailer" (só TV, onde a prévia cobre a tela). */
-    trailerHandle: com.ntv2.app.feature.media.presentation.trailer.TrailerHandle? = null,
-    /** Tela cheia no lugar: sem o degradê por cima do vídeo. */
-    hideScrim: Boolean = false
-) {
-    val hero = (series.backdropUrl ?: series.posterUrl)?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, if (portrait) "w780" else "w1280") }
-    var heroLoaded by remember(hero) { mutableStateOf(false) }
+private fun SeriesBackdrop(series: SeriesSummary, showCovers: Boolean, modifier: Modifier) {
+    val hero = (series.backdropUrl ?: series.posterUrl)?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w780") }
     Box(modifier = modifier) {
         if (showCovers && hero != null) {
-            AsyncImage(
-                model = hero,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { if (it.isDone()) heroLoaded = true },
-                modifier = Modifier.fillMaxSize()
-            )
-            // Prévia do trailer por cima da imagem e por baixo do degradê; a imagem fica como reserva.
-            DetailsTrailerBackdrop(
-                trailerUrl = series.trailerUrl,
-                trailerPreviewEnabled = trailerPreviewEnabled,
-                showCovers = showCovers,
-                imageLoaded = heroLoaded,
-                animationsEnabled = animationsEnabled,
-                modifier = Modifier.fillMaxSize(),
-                handle = trailerHandle,
-                fillsScreen = trailerHandle != null,
-                onVisibleChange = onTrailerVisible
-            )
+            AsyncImage(model = hero, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
-        Box(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hideScrim) 0f else 1f }.drawWithCache {
+        Box(modifier = Modifier.fillMaxSize().drawWithCache {
             val bg = BrandColors.Background
             val v = Brush.verticalGradient(
                 0f to bg.copy(alpha = 0.33f),
@@ -715,12 +472,7 @@ private fun SeriesBackdrop(
                 0.75f to bg.copy(alpha = 0.6f),
                 1f to bg.copy(alpha = 0.93f)
             )
-            val h = Brush.horizontalGradient(
-                0f to bg.copy(alpha = 0.98f),
-                0.45f to bg.copy(alpha = 0.85f),
-                1f to bg.copy(alpha = 0.6f)
-            )
-            onDrawBehind { drawRect(if (portrait) v else h) }
+            onDrawBehind { drawRect(v) }
         })
     }
 }
@@ -792,9 +544,6 @@ internal fun BackChip(onClose: () -> Unit, modifier: Modifier) {
 // Regex compilado uma vez (criar a cada chamada custava CPU no Fire TV, em caminhos por item/página).
 private val RX_COMMA_SEP = Regex("\\s*,\\s*")
 
-/** Acima disto os Detalhes trocam a fila de chips de temporada pelo seletor que abre a lista. */
-private const val SEASON_CHIPS_MAX = 4
-
 /** Sinopse da série nos Detalhes (até 4 linhas). */
 @Composable
 private fun SeriesOverview(text: String, tv: Boolean) {
@@ -805,4 +554,16 @@ private fun SeriesOverview(text: String, tv: Boolean) {
         maxLines = 4,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
     )
+}
+
+/** Gêneros de TV do TMDB que vêm sem tradução (o filtro continua usando o nome original). */
+internal fun genrePt(g: String): String = when (g.trim().lowercase()) {
+    "action & adventure" -> "Ação e aventura"
+    "sci-fi & fantasy" -> "Ficção científica e fantasia"
+    "war & politics" -> "Guerra e política"
+    "kids" -> "Infantil"
+    "news" -> "Notícias"
+    "soap" -> "Novela"
+    "talk" -> "Entrevistas"
+    else -> g
 }

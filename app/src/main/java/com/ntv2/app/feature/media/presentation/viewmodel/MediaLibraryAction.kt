@@ -55,6 +55,8 @@ sealed interface MediaLibraryAction {
     ) : MediaLibraryAction
     /** Adiciona/remove o título da "Minha lista". */
     data class ToggleFavorite(val media: MediaCardUi) : MediaLibraryAction
+    /** Minha lista nos Detalhes da série (vale mesmo sem o card dela na grade atual). */
+    data class ToggleSeriesFavorite(val series: com.ntv2.app.feature.media.domain.SeriesSummary) : MediaLibraryAction
     /** Remove um título do histórico. */
     data class RemoveFromHistory(val mediaId: String) : MediaLibraryAction
     /** Limpa todo o histórico. */

@@ -484,6 +484,7 @@ class MediaLibraryViewModel(
             }
 
             is MediaLibraryAction.ToggleFavorite -> toggleFavorite(action.media)
+            is MediaLibraryAction.ToggleSeriesFavorite -> toggleFavorite(action.series.toRecommendationCard())
 
             is MediaLibraryAction.RemoveFromHistory -> viewModelScope.launch {
                 withContext(ioDispatcher) { runCatching { progressStore.removeFromHistory(action.mediaId) } }

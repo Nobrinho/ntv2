@@ -19,9 +19,9 @@ não o menu lateral (`NavRail`). Fecha o item em aberto do `PLANO-HOME-LAYOUT.md
 | C. Área segura de overscan | `MediaLibraryScreen.kt:552` (`tvSafeHorizontal/Vertical`) | não usar (tablet não tem overscan); usar os insets do sistema |
 | D. Interação (toque × D-pad): puxar para atualizar, chip do canal clicável, foco de reserva no menu lateral | `MediaLibraryScreen.kt:561/704/711/753/827` | seguir o celular (toque) |
 
-Armadilha já presente: `App.kt:34` aplica o padding da barra de navegação do sistema no app inteiro quando é
-tablet com layout de TV. Com a barra inferior do app (que já faz `navigationBarsPadding()`), o espaço seria
-reservado duas vezes.
+`App.kt:34` aplica o padding da barra de navegação do sistema no app inteiro quando é tablet com layout de
+TV. Na implementação (etapa 2) ele **ficou como está**: ao consumir os insets ali, a pílula inferior não
+reserva o espaço de novo (sem duplicar). Efeito colateral: um pouco de espaço a mais no fim das listas.
 
 ## 2. Mudança: separar as decisões em `AdaptiveLayoutInfo`
 
@@ -89,7 +89,7 @@ Base: 1280×800 dp (Galaxy Tab S) a 1194×834 dp (iPad-like). Barra inferior: p�
 | # | Etapa | Pronto quando |
 |---|---|---|
 | 1 | Flags novas em `AdaptiveLayoutInfo` + testes puros da regra (TV, celular, tablet em pé, tablet deitado, tablet com teclado) | testes passam; nenhum uso trocado ainda |
-| 2 | Reclassificar os usos de `useTvLayout` em A/B/C/D, arquivo por arquivo (21 arquivos); corrigir `App.kt:34` | TV idêntica (A/B no Fire TV); celular idêntico |
+| 2 | Reclassificar os usos de `useTvLayout` em A/B/C/D, arquivo por arquivo (21 arquivos); `App.kt:34` mantido (ver seção 1) | TV idêntica (A/B no Fire TV); celular idêntico |
 | 3 | Biblioteca e Configurações com `MainBottomNav` no tablet deitado; foco de reserva sem o menu lateral (cai no seletor Tudo/Filmes/Séries) | navegação completa por toque no tablet deitado |
 | 4 | Destaque com variante de toque (entra junto com a etapa 4 do `PLANO-HOME-LAYOUT.md`) | botões + deslizar no tablet; D-pad inalterado na TV |
 | 5 | Teste de tela: AVD de tablet (criar um Pixel Tablet ARM; o Pixel_10a é celular e deitado não chega a 840 dp) nos dois sentidos, girando com a tela aberta | sem perder o estado ao girar (aba, rolagem, overlay aberto) |

@@ -45,6 +45,17 @@ data class AdaptiveLayoutInfo(
     val useTvLayout: Boolean get() = isTv || (isExpanded && !isPortrait)
     val usePhoneLayout: Boolean get() = !useTvLayout && isCompact
 
+    // Regras de tela separadas (PLANO-TABLET-DEITADO.md): [useTvLayout] decide só medidas e visual; as
+    // abaixo decidem navegação, área segura e interação. Tablet deitado = visual de TV + navegação do celular.
+    /** Menu lateral (NavRail): só na TV de verdade. */
+    val useNavRail: Boolean get() = isTv
+    /** Barra inferior (MainBottomNav): celular e tablet, em pé ou deitado. */
+    val useBottomNav: Boolean get() = !useNavRail
+    /** Margem de overscan de 5%: só TV (tablet usa os insets do sistema). */
+    val useOverscanSafeArea: Boolean get() = isTv
+    /** Interação por toque primeiro (puxar para atualizar, alvos clicáveis, Voltar do celular). */
+    val touchFirst: Boolean get() = !isTv
+
     /** Área segura da TV (overscan): 5% da largura nas laterais e 5% da altura em cima e embaixo. */
     val tvSafeHorizontal: Dp get() = (widthDp * 0.05f).dp
     val tvSafeVertical: Dp get() = (heightDp * 0.05f).dp

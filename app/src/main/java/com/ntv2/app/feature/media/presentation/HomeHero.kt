@@ -180,7 +180,7 @@ internal fun HomeHeroTv(
                             else if (drag > 80f) index = (index - 1 + items.size) % items.size
                         }
                     ) { _, d -> drag += d }
-                } else Modifier
+                }.clickable { lastTouch = SystemClock.uptimeMillis(); onDetails(item) } else Modifier
                     .focusRequester(focusRequester)
                     .onFocusChanged { focused = it.isFocused; onFocused(it.isFocused) }
                     .onPreviewKeyEvent { e ->
@@ -238,10 +238,8 @@ internal fun HomeHeroTv(
             val meta = heroMeta(item)
             if (meta.isNotEmpty()) Text(meta, style = NbrType.Caption.copy(fontSize = 13.sp), color = BrandColors.TextSecondary, maxLines = 1)
             if (touch) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HeroButton("Assistir", primary = true) { lastTouch = SystemClock.uptimeMillis(); onPlay(item) }
-                    HeroButton("Detalhes", primary = false) { lastTouch = SystemClock.uptimeMillis(); onDetails(item) }
-                }
+                // Toque no card abre os Detalhes; um botão só para assistir direto.
+                HeroButton("Assistir", primary = true) { lastTouch = SystemClock.uptimeMillis(); onPlay(item) }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(

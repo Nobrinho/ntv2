@@ -54,6 +54,11 @@ class ApkVerifier(private val context: Context) {
                     .getPackageInfo(BuildConfig.APPLICATION_ID, legacy)
                     .signingDigests(useLegacy = true)
             }
+            if (archiveDigests.isEmpty() || installedDigests.isEmpty()) {
+                // Sem certificado legível de um dos lados: segue (o instalador do sistema ainda recusa
+                // uma chave diferente), mas deixa rastro.
+                android.util.Log.w("NtvUpdate", "assinatura ilegível: apk=${archiveDigests.size} instalado=${installedDigests.size}")
+            }
             when (signatureDecision(archiveDigests, installedDigests)) {
                 SignatureDecision.UPDATE -> Unit
                 SignatureDecision.SWITCH_TO_OFFICIAL -> throw SignatureMismatchException()

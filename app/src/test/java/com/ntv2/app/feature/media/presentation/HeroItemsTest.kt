@@ -23,4 +23,23 @@ class HeroItemsTest {
         val recs = listOf(card("m1"), card("series_2"), card("m3"))
         assertEquals(listOf("series_2"), heroItems(recs, emptyList(), LibraryTab.SERIES).map { it.mediaId })
     }
+
+    @Test
+    fun `destaque mantem a ordem guardada mesmo com lista nova`() {
+        val fresh = listOf(card("b"), card("c"))
+        val pool = listOf(card("a"), card("b"))
+        assertEquals(listOf("a", "b"), stableHero(fresh, listOf("a", "b"), pool).map { it.mediaId })
+        assertEquals(listOf("b", "c"), stableHero(fresh, emptyList(), pool).map { it.mediaId })
+        assertEquals(listOf("b", "c"), stableHero(fresh, listOf("sumiu"), pool).map { it.mediaId })
+    }
+
+    @Test
+    fun `fechar Detalhes volta para a origem certa`() {
+        assertEquals(DetailsCloseTarget.SEARCH, detailsCloseTarget(true, false, true, "hero_x"))
+        assertEquals(DetailsCloseTarget.MY_LIST, detailsCloseTarget(false, true, false, null))
+        assertEquals(DetailsCloseTarget.HERO, detailsCloseTarget(false, false, true, null))
+        assertEquals(DetailsCloseTarget.HERO, detailsCloseTarget(false, false, false, "hero_x"))
+        assertEquals(DetailsCloseTarget.TRACK, detailsCloseTarget(false, false, false, "cw_x"))
+        assertEquals(DetailsCloseTarget.GRID, detailsCloseTarget(false, false, false, null))
+    }
 }

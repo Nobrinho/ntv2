@@ -183,6 +183,8 @@ fun MediaLibraryScreen(
     // tempo (o detailsReturnTrack se perde). Ao fechar os Detalhes, o foco volta ao destaque.
     var heroReturn by rememberSaveable { mutableStateOf(false) }
     var heroShown by remember { mutableStateOf(false) }
+    // Alguma tecla já foi apertada nesta tela: o foco automático no destaque não disputa com o usuário.
+    val userKeyPressed = remember { booleanArrayOf(false) }
 
     // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
     // como na grade paginada (card sem duração conhecida fica). O foco usa sempre a grade exibida.
@@ -244,12 +246,15 @@ fun MediaLibraryScreen(
         return currentHeaderKeys.indexOf(wanted).coerceAtLeast(0)
     }
 
-    fun focusHero() {
+    // [holdFrames] > 0: segura o foco no destaque por esses quadros (a grade ainda se reorganiza e o
+    // devolve ao rail), parando se o usuário apertar uma tecla ou já tiver ido para um card.
+    fun focusHero(holdFrames: Int = 0) {
         scope.launch {
             runCatching { gridState.scrollToItem(0) }
-            repeat(6) {
+            repeat(maxOf(6, holdFrames)) { i ->
                 withFrameNanos { }
-                if (runCatching { heroFocus.requestFocus() }.isSuccess) return@launch
+                if (holdFrames > 0 && (userKeyPressed[0] || (!focusInRail[0] && lastFocusedCard[0] != null))) return@launch
+                if (heroFocused) { if (i >= holdFrames) return@launch } else runCatching { heroFocus.requestFocus() }
             }
         }
     }
@@ -352,17 +357,13 @@ fun MediaLibraryScreen(
     // Cancelou o "Fechar o aplicativo?": volta ao card (ou ao rail) onde o foco estava.
     // Entrada na tela (TV): o foco começa no destaque, uma vez por sessão da tela.
     LaunchedEffect(heroShown) {
-        if (!heroShown || heroAutoFocused) return@LaunchedEffect
+        if (!heroShown || heroAutoFocused || userKeyPressed[0]) return@LaunchedEffect
         heroAutoFocused = true
-        // O destaque entra quando o índice carrega, depois do foco de entrada (rail), e a grade ainda
-        // se reorganiza nos quadros seguintes (o foco volta ao rail). Mantém o foco nele por ~1 s,
-        // parando se o usuário já foi para um card.
-        repeat(60) {
-            withFrameNanos { }
-            if (!focusInRail[0] && lastFocusedCard[0] != null) return@LaunchedEffect
-            if (!heroFocused) runCatching { heroFocus.requestFocus() }
-        }
+        // O destaque entra quando o índice carrega, depois do foco de entrada (rail).
+        focusHero(holdFrames = 60)
     }
+    // Abrir o vídeo pelo destaque falhou (sem player, sem Detalhes): esquece a volta ao destaque.
+    LaunchedEffect(state.openVideoFailed) { if (state.openVideoFailed) heroReturn = false }
 
     LaunchedEffect(restoreSignal) {
         if (restoreSignal == 0 || searching || detailsMedia != null || channelPicker) return@LaunchedEffect
@@ -560,6 +561,7 @@ fun MediaLibraryScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) userKeyPressed[0] = true; false }
                 .drawWithContent { if (!libraryCovered) drawContent() }
         ) {
             // Rail lateral de navegação (logo + ações), estilo TV.
@@ -688,10 +690,19 @@ fun MediaLibraryScreen(
                 val homeRows = remember(homeItems, state.libraryTab, state.catalogChannel) {
                     if (state.catalogChannel) HomeRows.build(homeItems, state.libraryTab) else emptyList()
                 }
-                val hero = remember(state.recommendations, homeRows, state.libraryTab, state.catalogChannel) {
+                val freshHero = remember(state.recommendations, homeRows, state.libraryTab, state.catalogChannel) {
                     if (!state.catalogChannel) emptyList()
                     else heroItems(state.recommendations, homeRows.firstOrNull { it.key == "new" }?.items.orEmpty(), state.libraryTab)
                 }
+                // A lista do destaque fica fixa enquanto a aba/canal não mudam: sem isto ela se refazia a
+                // cada filme assistido (Continuar/recomendações mudam) e o 1º título trocava ao voltar.
+                var heroIds by rememberSaveable(state.libraryTab, state.catalogChannel) { mutableStateOf(emptyList<String>()) }
+                val hero = remember(freshHero, heroIds, homeItems, state.recommendations, state.continueWatching) {
+                    // Procura os títulos guardados em tudo o que a tela conhece (a recomendação de antes
+                    // pode ter saído da lista nova).
+                    stableHero(freshHero, heroIds, homeItems + state.recommendations + state.continueWatching + state.items)
+                }
+                SideEffect { if (heroIds.isEmpty() && hero.isNotEmpty()) heroIds = hero.map { it.mediaId } }
                 val heroOnTv = navRail && hero.isNotEmpty()
                 SideEffect { heroShown = heroOnTv }
                 val hasTracks = hero.isNotEmpty() || state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty() || homeRows.isNotEmpty()
@@ -1059,12 +1070,14 @@ fun MediaLibraryScreen(
                     viewModel.onAction(MediaLibraryAction.DetailsClosed(media.mediaId))
                     val track = detailsReturnTrack
                     detailsReturnTrack = null
-                    when {
-                        searchReturnMediaId != null -> searching = true
-                        myListReturnMediaId != null -> showHistory = true
-                        heroReturn || track?.startsWith("hero_") == true -> { heroReturn = false; focusHero() }
-                        track != null -> focusTrackCard(track, media.mediaId)
-                        else -> focusCard(media.mediaId)
+                    val target = detailsCloseTarget(searchReturnMediaId != null, myListReturnMediaId != null, heroReturn, track)
+                    heroReturn = false
+                    when (target) {
+                        DetailsCloseTarget.SEARCH -> searching = true
+                        DetailsCloseTarget.MY_LIST -> showHistory = true
+                        DetailsCloseTarget.HERO -> focusHero()
+                        DetailsCloseTarget.TRACK -> focusTrackCard(track!!, media.mediaId)
+                        DetailsCloseTarget.GRID -> focusCard(media.mediaId)
                     }
                 },
                 playLoading = state.isOpeningVideo,

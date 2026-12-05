@@ -163,6 +163,7 @@ class DefaultPlaybackCoordinator(
 
         override fun onPlayerError(error: PlaybackException) {
             val player = exoPlayer
+            android.util.Log.w("NtvPlayer", "erro do player: ${error.errorCodeName}", error)
             // Erro logo após trocar de áudio: a faixa escolhida não pôde ser decodificada neste
             // aparelho. Em vez de travar, volta ao áudio padrão (auto) e retoma da mesma posição.
             if (pendingAudioSwitch && player != null) {

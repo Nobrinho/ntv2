@@ -409,3 +409,30 @@ internal fun HomeHeroPhone(
         if (items.size > 1) HeroDots(items.size, pager.currentPage)
     }
 }
+
+/** Para onde vai o foco ao fechar os Detalhes (TV). */
+internal enum class DetailsCloseTarget { SEARCH, MY_LIST, HERO, TRACK, GRID }
+
+/**
+ * [fromSearch]/[fromMyList] reabrem a origem; [heroReturn] = o vídeo foi tocado pelo destaque e o player
+ * voltou pelos Detalhes; [track] = trilha que abriu os Detalhes ("hero_<id>", "cw_<id>"...), ou null.
+ */
+internal fun detailsCloseTarget(fromSearch: Boolean, fromMyList: Boolean, heroReturn: Boolean, track: String?): DetailsCloseTarget = when {
+    fromSearch -> DetailsCloseTarget.SEARCH
+    fromMyList -> DetailsCloseTarget.MY_LIST
+    heroReturn || track?.startsWith("hero_") == true -> DetailsCloseTarget.HERO
+    track != null -> DetailsCloseTarget.TRACK
+    else -> DetailsCloseTarget.GRID
+}
+
+/**
+ * Mantém os títulos já mostrados ([keptIds]) na mesma ordem, procurando-os na lista nova e na grade
+ * ([pool]); sem lista guardada (ou nenhum achado) usa a nova.
+ */
+internal fun stableHero(fresh: List<MediaCardUi>, keptIds: List<String>, pool: List<MediaCardUi>): List<MediaCardUi> {
+    if (keptIds.isEmpty()) return fresh
+    val byId = HashMap<String, MediaCardUi>(pool.size + fresh.size)
+    pool.forEach { byId[it.mediaId] = it }
+    fresh.forEach { byId[it.mediaId] = it }
+    return keptIds.mapNotNull { byId[it] }.ifEmpty { fresh }
+}

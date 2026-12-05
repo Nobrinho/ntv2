@@ -104,6 +104,38 @@ internal fun BoxScope.LoadingStatus(
  *   a ampliação já espalha as cores; roda em qualquer versão e é leve.
  * [animate] liga a luz "respirando" (pulso lento), vinculada ao toggle Animações.
  */
+/** Desfoque de caixa separável (3 passadas, raio 6) para bitmaps pequenos; roda fora da thread principal pelo Coil. */
+internal object SoftBlurTransformation : coil.transform.Transformation {
+    override val cacheKey = "soft-blur-6x3"
+    override suspend fun transform(input: android.graphics.Bitmap, size: coil.size.Size): android.graphics.Bitmap {
+        val w = input.width; val h = input.height
+        val px = IntArray(w * h)
+        input.copy(android.graphics.Bitmap.Config.ARGB_8888, false).getPixels(px, 0, w, 0, 0, w, h)
+        val tmp = IntArray(w * h)
+        repeat(3) { boxBlur(px, tmp, w, h, 6, true); boxBlur(tmp, px, w, h, 6, false) }
+        return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+}
+
+/** Uma passada de média móvel (horizontal ou vertical), com borda repetida. */
+internal fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val len = if (horizontal) w else h
+    val lines = if (horizontal) h else w
+    val n = 2 * r + 1
+    for (line in 0 until lines) {
+        fun at(i: Int): Int { val c = i.coerceIn(0, len - 1); return if (horizontal) src[line * w + c] else src[c * w + line] }
+        var a = 0; var rr = 0; var g = 0; var b = 0
+        for (i in -r..r) { val c = at(i); a += c ushr 24; rr += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255 }
+        for (i in 0 until len) {
+            val o = if (horizontal) line * w + i else i * w + line
+            dst[o] = ((a / n) shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (b / n)
+            val add = at(i + r + 1); val rem = at(i - r)
+            a += (add ushr 24) - (rem ushr 24); rr += ((add shr 16) and 255) - ((rem shr 16) and 255)
+            g += ((add shr 8) and 255) - ((rem shr 8) and 255); b += (add and 255) - (rem and 255)
+        }
+    }
+}
+
 /** Saturação 1.7x e leve ganho de brilho para a luz da versão compatível. */
 internal fun vividGlowMatrix(): ColorMatrix {
     val saturation = ColorMatrix().apply { setToSaturation(1.7f) }
@@ -158,8 +190,14 @@ internal fun AmbientPoster(
             )
         } else {
             val context = LocalContext.current
-            // 32 px: poucos pixels = cores bem espalhadas, mas sem virar uma média única.
-            val tiny = remember(url) { ImageRequest.Builder(context).data(url).size(32).build() }
+            // 96 px + desfoque de caixa (3 passadas ≈ gaussiano) no próprio bitmap: ampliado fica liso.
+            // Antes era só 32 px esticado, que aparecia em blocos na TV.
+            val tiny = remember(url) {
+                ImageRequest.Builder(context).data(url).size(96)
+                    .allowHardware(false)
+                    .transformations(SoftBlurTransformation)
+                    .build()
+            }
             AsyncImage(
                 model = tiny,
                 contentDescription = null,

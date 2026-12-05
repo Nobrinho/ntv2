@@ -221,6 +221,8 @@ fun MediaLibraryScreen(
 
     // Card das trilhas do topo ("Continuar assistindo"/"Recomendados") que abriu os Detalhes.
     var detailsReturnTrack by remember { mutableStateOf<String?>(null) }
+    // Mesma ideia para a série aberta por uma trilha: ao fechar, o foco volta ao card da trilha.
+    var seriesReturnTrack by remember { mutableStateOf<String?>(null) }
     val trackFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     // Devolve o foco ao card da trilha: as trilhas são o cabeçalho da grade (item 0), então rola ao
@@ -610,19 +612,22 @@ fun MediaLibraryScreen(
                 }
                 // Recomendação: card de série (mediaId "series_<tmdb>") abre o overlay da série;
                 // os demais abrem os detalhes de filme normalmente.
-                val openRecommendation: (MediaCardUi) -> Unit = { media ->
+                // [track] = trilha de origem ("rec", "new", "g-acao"...), ou null para a grade.
+                fun openFromTrack(track: String?, media: MediaCardUi) {
                     val tmdb = media.mediaId.removePrefix("series_").toLongOrNull()
                         ?.takeIf { media.mediaId.startsWith("series_") }
                     val series = tmdb?.let { id -> state.series.firstOrNull { it.tmdbId == id } }
                     if (series != null) {
                         seriesFromSearch = false
                         lastFocusedSeriesId = "series_${series.tmdbId}"
+                        seriesReturnTrack = track?.let { "${it}_${media.mediaId}" }
                         openSeriesTmdbId = series.tmdbId
                     } else {
-                        detailsReturnTrack = "rec_${media.mediaId}"
+                        detailsReturnTrack = track?.let { "${it}_${media.mediaId}" }
                         openDetails(media)
                     }
                 }
+                val openRecommendation: (MediaCardUi) -> Unit = { media -> openFromTrack("rec", media) }
                 // Play das fileiras (celular): filme toca direto, como o "Continuar" da aba Meu; série
                 // recomendada abre a tela da série (não há um único arquivo para tocar).
                 val playFromTrack: (MediaCardUi) -> Unit = { media ->
@@ -636,7 +641,10 @@ fun MediaLibraryScreen(
                 // cards), para o D-pad descer da trilha para a grade e a grade nunca ser empurrada
                 // para fora da tela.
                 // A Minha lista fica no rail (TV) / aba "Meu" (celular), não na grade.
-                val hasTracks = state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty()
+                val homeRows = remember(homeItems, state.libraryTab, state.catalogChannel) {
+                    if (state.catalogChannel) HomeRows.build(homeItems, state.libraryTab) else emptyList()
+                }
+                val hasTracks = state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty() || homeRows.isNotEmpty()
                 // Cabeçalho "Todos os títulos" do protótipo sobre a grade (só quando há trilhas acima;
                 // sozinha a grade dispensa o rótulo e mantém o comportamento de foco de antes).
                 // Um bloco por trilha (item próprio da grade), em vez de um cabeçalho único.
@@ -663,6 +671,21 @@ fun MediaLibraryScreen(
                                     onPlay = playFromTrack
                                 )
                             })
+                            // Trilhas da home (Novo no acervo + até 6 gêneros), filmes e séries juntos.
+                            homeRows.forEach { row ->
+                                add(GridBlock("$GRID_BLOCK_PREFIX${row.key}", "rowPoster") {
+                                    PosterTrackRow(
+                                        label = row.title,
+                                        items = row.items,
+                                        showCovers = state.showCovers,
+                                        useTvLayout = useTvLayout,
+                                        onCardClick = { m -> openFromTrack(row.key, m) },
+                                        libraryStyle = true,
+                                        focusRequesterFor = { id -> trackFocusRequesters.getOrPut("${row.key}_$id") { FocusRequester() } },
+                                        onPlay = { m -> if (m.isSeries) openFromTrack(row.key, m) else playFromTrack(m) }
+                                    )
+                                })
+                            }
                             if (gridItems.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}title", "title") {
                                 LibrarySectionTitle("Todos os títulos", useTvLayout)
                             })
@@ -1168,8 +1191,11 @@ fun MediaLibraryScreen(
                 onClose = {
                     openSeriesTmdbId = -1L
                     viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
+                    val track = seriesReturnTrack
+                    seriesReturnTrack = null
                     when {
                         seriesFromSearch -> searching = true
+                        track != null -> focusTrackCard(track, lastFocusedSeriesId ?: "")
                         // Na grade única o card da série está na grade comum.
                         unified -> focusCard(lastFocusedSeriesId)
                         else -> focusSeriesCard(lastFocusedSeriesId)

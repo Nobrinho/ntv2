@@ -732,10 +732,10 @@ class MediaLibraryViewModel(
         movies.forEach { m ->
             val s = m.toSummary(channelId, channelTitle)
             meta[s.mediaId] = s.genres to s.ageRating
-            entries += m.videoMessageId to s.toCardUi(0f, null)
+            entries += m.videoMessageId to s.toCardUi(0f, null).copy(genres = m.genres)
         }
         indexSeries.zip(series).forEach { (raw, s) ->
-            val card = s.toRecommendationCard().copy(thumbPath = s.thumbUrl, logoPath = s.logoUrl)
+            val card = s.toRecommendationCard().copy(thumbPath = s.thumbUrl, logoPath = s.logoUrl, genres = s.genres)
             meta[card.mediaId] = s.genres.joinToString(",") to s.certification
             entries += com.ntv2.app.feature.media.data.index.latestPostId(raw) to card
         }

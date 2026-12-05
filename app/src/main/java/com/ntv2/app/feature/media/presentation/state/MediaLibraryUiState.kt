@@ -25,7 +25,9 @@ data class MediaCardUi(
     /** Capa horizontal oficial (fanart.tv); nos cards 16:9 vem antes do [backdropPath]. */
     val thumbPath: String? = null,
     /** Logo do título (PNG transparente), desenhado sobre o [backdropPath] quando não há [thumbPath]. */
-    val logoPath: String? = null
+    val logoPath: String? = null,
+    /** Gêneros (só nos cards da grade única), para as trilhas por gênero da home. */
+    val genres: List<String> = emptyList()
 )
 
 /** Uma linha do Histórico: card + se foi concluído + quando foi atualizado (para agrupar por dia). */

@@ -27,7 +27,10 @@ data class MediaCardUi(
     /** Logo do título (PNG transparente), desenhado sobre o [backdropPath] quando não há [thumbPath]. */
     val logoPath: String? = null,
     /** Gêneros (só nos cards da grade única), para as trilhas por gênero da home. */
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    /** Ano e classificação ("Livre", "14"), para a linha de dados do destaque da home. */
+    val year: Int? = null,
+    val ageRating: String? = null
 )
 
 /** Uma linha do Histórico: card + se foi concluído + quando foi atualizado (para agrupar por dia). */

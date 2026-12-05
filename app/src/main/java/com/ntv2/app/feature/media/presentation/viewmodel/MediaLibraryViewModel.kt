@@ -738,7 +738,10 @@ class MediaLibraryViewModel(
             entries += m.videoMessageId to s.toCardUi(0f, null).copy(genres = m.genres)
         }
         indexSeries.zip(series).forEach { (raw, s) ->
-            val card = s.toRecommendationCard().copy(thumbPath = s.thumbUrl, logoPath = s.logoUrl, genres = s.genres)
+            val card = s.toRecommendationCard().copy(
+                thumbPath = s.thumbUrl, logoPath = s.logoUrl, genres = s.genres,
+                backdropPath = s.backdropUrl, year = s.year, ageRating = s.certification
+            )
             meta[card.mediaId] = s.genres.joinToString(",") to s.certification
             entries += com.ntv2.app.feature.media.data.index.latestPostId(raw) to card
         }
@@ -1598,7 +1601,12 @@ class MediaLibraryViewModel(
             thumbnailPath = null,
             posterPath = posterUrl,
             coverAspectRatio = 0f,
-            fileId = 0
+            fileId = 0,
+            backdropPath = backdropUrl,
+            logoPath = logoUrl,
+            genres = genres,
+            year = year,
+            ageRating = certification
         )
 
     /** Observa a Minha lista: ids (para o coração) e a trilha de cards. */
@@ -1974,6 +1982,9 @@ class MediaLibraryViewModel(
             progress = progress,
             partCount = partCount,
             thumbPath = thumbPath,
-            logoPath = logoPath ?: logoFallback
+            logoPath = logoPath ?: logoFallback,
+            backdropPath = backdropPath,
+            year = year,
+            ageRating = ageRating
         )
 }

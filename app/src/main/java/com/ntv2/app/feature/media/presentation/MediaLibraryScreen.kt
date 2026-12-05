@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -174,6 +175,11 @@ fun MediaLibraryScreen(
     // "Escolher canal" aberto pelo rail: ao fechar com Voltar, o foco volta ao botão Canais.
     var pickerFromRail by remember { mutableStateOf(false) }
     val restoreSignal = LocalFocusRestoreSignal.current
+    // Destaque da home (TV): foco inicial nele uma vez, e o Voltar abaixo dele rola ao topo e o foca.
+    val heroFocus = remember { FocusRequester() }
+    var heroFocused by remember { mutableStateOf(false) }
+    var heroAutoFocused by rememberSaveable { mutableStateOf(false) }
+    var heroShown by remember { mutableStateOf(false) }
 
     // Aba Tudo: grade única do índice (filmes + séries), sem paginação. A duração mínima vale
     // como na grade paginada (card sem duração conhecida fica). O foco usa sempre a grade exibida.
@@ -329,6 +335,15 @@ fun MediaLibraryScreen(
     }
 
     // Cancelou o "Fechar o aplicativo?": volta ao card (ou ao rail) onde o foco estava.
+    // Entrada na tela (TV): o foco começa no destaque, uma vez por sessão da tela.
+    LaunchedEffect(heroShown) {
+        if (!heroShown || heroAutoFocused) return@LaunchedEffect
+        heroAutoFocused = true
+        withFrameNanos { }
+        withFrameNanos { }
+        runCatching { heroFocus.requestFocus() }
+    }
+
     LaunchedEffect(restoreSignal) {
         if (restoreSignal == 0 || searching || detailsMedia != null || channelPicker) return@LaunchedEffect
         if (focusInRail[0]) {
@@ -496,6 +511,15 @@ fun MediaLibraryScreen(
     // Overlay opaco por cima (Detalhes, série, busca, histórico): a biblioteca continua composta (estado,
     // foco de volta), mas não é desenhada — no Fire TV a GPU desenhava as duas telas inteiras a cada quadro.
     val libraryCovered = detailsMedia != null || searching || seriesDetails != null || showHistory || showMyStuff
+    // TV: Voltar com o foco abaixo do destaque rola ao topo e foca o destaque; já nele, segue o Voltar
+    // de sempre ("Fechar o aplicativo?").
+    androidx.activity.compose.BackHandler(enabled = heroShown && !heroFocused && !libraryCovered && !channelPicker) {
+        scope.launch {
+            runCatching { gridState.scrollToItem(0) }
+            withFrameNanos { }
+            runCatching { heroFocus.requestFocus() }
+        }
+    }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Regras de tela separadas: useTvLayout = medidas/visual; navRail = menu lateral e D-pad (só TV);
         // overscan = margem de 5% (só TV). Tablet deitado: visual de TV, barra inferior e toque.
@@ -644,11 +668,36 @@ fun MediaLibraryScreen(
                 val homeRows = remember(homeItems, state.libraryTab, state.catalogChannel) {
                     if (state.catalogChannel) HomeRows.build(homeItems, state.libraryTab) else emptyList()
                 }
-                val hasTracks = state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty() || homeRows.isNotEmpty()
+                val hero = remember(state.recommendations, homeRows, state.libraryTab, state.catalogChannel) {
+                    if (!state.catalogChannel) emptyList()
+                    else heroItems(state.recommendations, homeRows.firstOrNull { it.key == "new" }?.items.orEmpty(), state.libraryTab)
+                }
+                val heroOnTv = navRail && hero.isNotEmpty()
+                SideEffect { heroShown = heroOnTv }
+                val hasTracks = hero.isNotEmpty() || state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty() || homeRows.isNotEmpty()
                 // Cabeçalho "Todos os títulos" do protótipo sobre a grade (só quando há trilhas acima;
                 // sozinha a grade dispensa o rótulo e mantém o comportamento de foco de antes).
                 // Um bloco por trilha (item próprio da grade), em vez de um cabeçalho único.
                 val headerBlocks: List<GridBlock> = if (!hasTracks) emptyList() else buildList {
+                            if (hero.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}hero", "hero") {
+                                val heroPlay: (MediaCardUi) -> Unit = { m -> if (m.isSeries) openFromTrack("hero", m) else playFromTrack(m) }
+                                if (useTvLayout) HomeHeroTv(
+                                    items = hero,
+                                    touch = !navRail,
+                                    showCovers = state.showCovers,
+                                    animationsEnabled = state.animationsEnabled,
+                                    focusRequester = heroFocus,
+                                    onFocused = { heroFocused = it },
+                                    onPlay = heroPlay,
+                                    onDetails = { m -> openFromTrack("hero", m) }
+                                ) else HomeHeroPhone(
+                                    items = hero,
+                                    showCovers = state.showCovers,
+                                    animationsEnabled = state.animationsEnabled,
+                                    onPlay = heroPlay,
+                                    onDetails = { m -> openFromTrack("hero", m) }
+                                )
+                            })
                             if (state.continueWatching.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}cw", "row16x9") {
                                 ContinueWatchingRow(
                                     items = state.continueWatching,

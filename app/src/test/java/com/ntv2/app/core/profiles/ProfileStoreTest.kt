@@ -17,7 +17,9 @@ class ProfileStoreTest {
     @Test
     fun `PIN hash confere e nao guarda o PIN`() {
         val hash = PinHash.hash("1234")
-        assertFalse(hash.contains("1234"))
+        // Não usar contains("1234"): o hex com salt aleatório contém "1234" por acaso (~0,08%).
+        assertFalse(hash == "1234")
+        assertTrue(hash.startsWith("pbkdf2"))
         assertTrue(PinHash.verify("1234", hash))
         assertFalse(PinHash.verify("4321", hash))
         assertFalse(PinHash.verify("1234", null))

@@ -524,7 +524,10 @@ class PersonalizationSyncerTest {
         phone.syncer.sync()
         val remote = server.rows("account_profiles").getValue("ana")
         assertEquals("Ana", remote.getString("name"))
-        assertFalse(remote.getString("pin_hash").contains("1234"))
+        // Sobe o hash, nunca o PIN. Não usar contains("1234"): o hash é hex com salt aleatório e às vezes
+        // contém "1234" por acaso (~1 em 1.000 execuções; derrubou o release v0.12.3).
+        val pinHash = remote.getString("pin_hash")
+        assertTrue(pinHash, pinHash.startsWith("pbkdf2") && pinHash != "1234")
         // Perfis de exemplo (nunca alterados) não sobem.
         assertFalse(server.rows("account_profiles").containsKey(ProfileIds.KIDS))
 

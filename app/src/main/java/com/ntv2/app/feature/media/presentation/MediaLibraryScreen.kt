@@ -485,7 +485,11 @@ fun MediaLibraryScreen(
     // foco de volta), mas não é desenhada — no Fire TV a GPU desenhava as duas telas inteiras a cada quadro.
     val libraryCovered = detailsMedia != null || searching || seriesDetails != null || showHistory || showMyStuff
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Regras de tela separadas: useTvLayout = medidas/visual; navRail = menu lateral e D-pad (só TV);
+        // overscan = margem de 5% (só TV). Tablet deitado: visual de TV, barra inferior e toque.
         val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
+        val navRail = useTvLayout && adaptive.useNavRail
+        val overscan = useTvLayout && adaptive.useOverscanSafeArea
         // Fundo mesh da marca numa camada própria atrás de tudo: o movimento lento das luzes (só celular;
         // parado na TV pelo custo no Fire TV) redesenha só esta camada, não a grade. Coberta por um overlay,
         // sai da composição e a animação para.
@@ -503,7 +507,7 @@ fun MediaLibraryScreen(
                 .drawWithContent { if (!libraryCovered) drawContent() }
         ) {
             // Rail lateral de navegação (logo + ações), estilo TV.
-            if (useTvLayout) {
+            if (navRail) {
                 val showingStatus = !state.isLoading && (state.errorMessage != null || state.emptyState != null)
                 Box(
                     modifier = Modifier
@@ -547,10 +551,13 @@ fun MediaLibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (useTvLayout) Modifier else Modifier.statusBarsPadding())
+                    .then(if (overscan) Modifier else Modifier.statusBarsPadding())
                     .then(
-                        if (useTvLayout) Modifier.padding(horizontal = adaptive.tvSafeHorizontal, vertical = adaptive.tvSafeVertical)
-                        else Modifier.padding(start = PHONE_SCREEN_MARGIN, end = PHONE_SCREEN_MARGIN, top = 8.dp)
+                        when {
+                            overscan -> Modifier.padding(horizontal = adaptive.tvSafeHorizontal, vertical = adaptive.tvSafeVertical)
+                            useTvLayout -> Modifier.padding(start = TABLET_SCREEN_MARGIN, end = TABLET_SCREEN_MARGIN, top = 8.dp)
+                            else -> Modifier.padding(start = PHONE_SCREEN_MARGIN, end = PHONE_SCREEN_MARGIN, top = 8.dp)
+                        }
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else PHONE_GRID_GAP)
             ) {
@@ -558,7 +565,7 @@ fun MediaLibraryScreen(
                 LibraryHeader(
                     channelName = state.activeChannelName,
                     useTvLayout = useTvLayout,
-                    onChannelClick = if (useTvLayout) null else ({ channelPicker = true })
+                    onChannelClick = if (navRail) null else ({ channelPicker = true })
                 )
 
                 // Seletor Filmes/Séries: só aparece quando o canal tem séries no índice.
@@ -659,9 +666,10 @@ fun MediaLibraryScreen(
 
                 // Grade: na TV mantém a folga para o foco crescer; no celular segue o grid de 8pt
                 // (16 entre colunas e linhas) e reserva embaixo o espaço da tab bar, rolando por trás dela.
-                val navReserve = if (useTvLayout) 0.dp else com.ntv2.app.core.ui.mainBottomNavReserve()
+                val navReserve = if (navRail) 0.dp else com.ntv2.app.core.ui.mainBottomNavReserve()
                 // TV: folga maior embaixo para o "Carregar mais" (44 dp + anel de foco) não ser cortado.
-                val gridPadding = if (useTvLayout) PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 32.dp)
+                // Tablet deitado: medidas de TV, mas a grade rola por trás da barra inferior (navReserve).
+                val gridPadding = if (useTvLayout) PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 32.dp + navReserve)
                     else PaddingValues(top = 0.dp, bottom = navReserve + 12.dp)
                 val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
@@ -701,14 +709,14 @@ fun MediaLibraryScreen(
                         secondaryLabel = "Fechar",
                         onSecondary = { viewModel.onAction(MediaLibraryAction.ClearError) },
                         primaryFocus = statusFocus,
-                        onLeft = if (useTvLayout) ({ runCatching { initialActionsFocus.requestFocus() } }) else null
+                        onLeft = if (navRail) ({ runCatching { initialActionsFocus.requestFocus() } }) else null
                     )
 
                     state.emptyState == MediaLibraryEmptyState.NoChannelsSelected -> NoChannelPanel(
                         onChooseChannel = onOpenSettings,
                         onRetry = { viewModel.onAction(MediaLibraryAction.Refresh) },
                         primaryFocus = statusFocus,
-                        onLeft = if (useTvLayout) ({ runCatching { initialActionsFocus.requestFocus() } }) else null,
+                        onLeft = if (navRail) ({ runCatching { initialActionsFocus.requestFocus() } }) else null,
                         modifier = Modifier.padding(bottom = navReserve)
                     )
 
@@ -750,7 +758,7 @@ fun MediaLibraryScreen(
                             primaryLabel = "Tentar novamente",
                             onPrimary = { viewModel.onAction(MediaLibraryAction.Refresh) },
                             primaryFocus = statusFocus,
-                            onLeft = if (useTvLayout) ({ runCatching { initialActionsFocus.requestFocus() } }) else null
+                            onLeft = if (navRail) ({ runCatching { initialActionsFocus.requestFocus() } }) else null
                         )
                     }
 
@@ -824,7 +832,7 @@ fun MediaLibraryScreen(
                         modifier = Modifier.align(Alignment.TopCenter).offset(y = (-12).dp).zIndex(1f)
                     ) { com.ntv2.app.core.ui.ThinkingBar(animate = motionOn) }
                 }
-                if (useTvLayout) {
+                if (navRail) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) { gridContent(); refreshBar() }
                 } else {
                     // Celular: atualizar a listagem puxando a tela para baixo. Enquanto atualiza, a thinking
@@ -887,7 +895,7 @@ fun MediaLibraryScreen(
         }
 
         // Tab bar depois da aba Meu: no protótipo ela fica visível por cima da tela Meu.
-        if (!useTvLayout) {
+        if (!navRail) {
             MainBottomNav(
                 selected = if (showMyStuff) MainTab.MyStuff else MainTab.Library,
                 onLibrary = { showMyStuff = false },
@@ -1036,7 +1044,8 @@ fun MediaLibraryScreen(
             val filtersActive = state.searchFilters.hasAttribute
             val searchHidden = (state.searchQuery.isBlank() && !filtersActive) || searchInProgress
             val resultCount = if (searchHidden) 0 else state.searchResults.size
-            if (useTvLayout) {
+            // Busca de TV (teclado na tela, D-pad) só com o menu lateral; no toque, a busca do celular.
+            if (navRail) {
                 TvSearchOverlay(
                     showCovers = state.showCovers,
                     query = state.searchQuery.ifBlank { state.searchFilters.label },

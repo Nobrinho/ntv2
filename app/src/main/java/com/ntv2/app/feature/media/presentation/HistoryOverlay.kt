@@ -122,8 +122,9 @@ internal fun MyListHistoryOverlay(
             .initialKeyFocus(tabFocus.getValue(tab))
             .trapFocus()
             .padding(
-                horizontal = if (useTvLayout) adaptive.tvSafeHorizontal else 16.dp,
-                vertical = if (useTvLayout) adaptive.tvSafeVertical else 16.dp
+                // Overscan de 5% só na TV; tablet deitado usa 24 dp (as barras do sistema já estão acima).
+                horizontal = when { !useTvLayout -> 16.dp; adaptive.useOverscanSafeArea -> adaptive.tvSafeHorizontal; else -> 24.dp },
+                vertical = when { !useTvLayout -> 16.dp; adaptive.useOverscanSafeArea -> adaptive.tvSafeVertical; else -> 16.dp }
             )
     ) {
         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {

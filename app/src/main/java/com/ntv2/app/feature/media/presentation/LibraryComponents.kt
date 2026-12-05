@@ -74,7 +74,9 @@ internal fun LibraryHeader(
             com.ntv2.app.feature.profiles.presentation.ProfileAvatar(
                 profile = profile,
                 size = 36.dp,
-                modifier = if (useTvLayout) Modifier else Modifier.clip(BrandShapes.Sm).clickable(onClick = profiles.openSwitcher)
+                // Tocável sempre que há toque (celular e tablet deitado); na TV a troca é pelo menu.
+                modifier = if (com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo().useNavRail) Modifier
+                    else Modifier.clip(BrandShapes.Sm).clickable(onClick = profiles.openSwitcher)
             )
         }
     }

@@ -225,6 +225,8 @@ internal fun columnsForWidthDp(widthDp: Float): Int =
 internal val GRID_GAP = 12.dp
 // Celular, grid de 8pt (skill ui-ux-design-systems): margem da tela e espaço entre cards/blocos.
 internal val PHONE_SCREEN_MARGIN = 16.dp
+/** Tablet deitado: visual de TV sem a margem de overscan (5%); 24 dp no grid de 8 pt. */
+internal val TABLET_SCREEN_MARGIN = 24.dp
 internal val PHONE_GRID_GAP = 16.dp
 // Quantos cards antes do fim o foco dispara o carregamento da próxima página.
 internal const val AUTO_LOAD_THRESHOLD = 10

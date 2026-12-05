@@ -154,7 +154,8 @@ fun SettingsScreen(
     // avisa pelo sinal de restauração de foco.
     val restoreSignal = com.ntv2.app.core.ui.LocalFocusRestoreSignal.current
     LaunchedEffect(anyModal, restoreSignal) {
-        if (adaptive.useTvLayout && !anyModal) {
+        // Devolver o foco ao item só com D-pad (TV); no toque não há foco a restaurar.
+        if (adaptive.useTvLayout && adaptive.useNavRail && !anyModal) {
             androidx.compose.runtime.withFrameNanos { }
             runCatching { itemFocus[lastFocusIndex].requestFocus() }
         }
@@ -165,6 +166,8 @@ fun SettingsScreen(
         BrandBackdrop(com.ntv2.app.core.ui.BrandBackdropKind.Minimal)
         val useTvLayout = adaptive.useTvLayout && maxWidth >= 720.dp
         val tv = useTvLayout
+        // Regras de tela: menu lateral e overscan só na TV; tablet deitado usa a barra inferior.
+        val navRail = useTvLayout && adaptive.useNavRail
 
         // ---- Itens (os mesmos no celular e na TV; muda só a arrumação) ----
         val premiumActive = premiumStatus?.premium == true
@@ -305,7 +308,7 @@ fun SettingsScreen(
 
         Row(modifier = Modifier.fillMaxSize()) {
             // Rail (Busca/Canais/Atualizar voltam à Biblioteca; Config = atual).
-            if (useTvLayout) {
+            if (navRail) {
                 NavRail(
                     settingsActive = true,
                     onHome = onOpenLibrary,
@@ -321,8 +324,9 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (navRail) Modifier else Modifier.statusBarsPadding().reserveMainBottomNav())
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = adaptive.tvSafeHorizontal, vertical = 32.dp),
+                        .padding(horizontal = if (adaptive.useOverscanSafeArea) adaptive.tvSafeHorizontal else 24.dp, vertical = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Configurações", style = NbrType.ScreenTitle, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = SettingsText)
@@ -377,7 +381,7 @@ fun SettingsScreen(
             }
         }
 
-        if (!useTvLayout) {
+        if (!navRail) {
             MainBottomNav(
                 selected = MainTab.Settings,
                 onLibrary = onOpenLibrary,

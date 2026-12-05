@@ -225,10 +225,20 @@ fun MediaLibraryScreen(
 
     // Devolve o foco ao card da trilha: as trilhas são o cabeçalho da grade (item 0), então rola ao
     // topo se ele saiu da tela. Se o card sumiu da trilha (ex.: terminou o filme), cai na grade.
+    // Keys dos blocos do topo, na ordem (atualizadas a cada composição da grade).
+    var currentHeaderKeys = remember { emptyList<String>() }
+    // Índice do bloco da trilha ("cw_"/"rec_"...) na grade; 0 se não achar.
+    fun headerBlockIndex(trackKey: String): Int {
+        val wanted = GRID_BLOCK_PREFIX + trackKey.substringBefore('_')
+        return currentHeaderKeys.indexOf(wanted).coerceAtLeast(0)
+    }
+
     fun focusTrackCard(trackKey: String, mediaId: String) {
         scope.launch {
-            if (gridState.visibleItems.none { it.key == "library-header" }) {
-                runCatching { gridState.scrollToItem(0) }
+            // Trilha fora da tela: rola até o bloco dela (o requester do card só existe composto).
+            val block = headerBlockIndex(trackKey)
+            if (gridState.visibleItems.none { it.index == block }) {
+                runCatching { gridState.scrollToItem(block) }
             }
             var ok = false
             repeat(6) {
@@ -629,13 +639,9 @@ fun MediaLibraryScreen(
                 val hasTracks = state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty()
                 // Cabeçalho "Todos os títulos" do protótipo sobre a grade (só quando há trilhas acima;
                 // sozinha a grade dispensa o rótulo e mantém o comportamento de foco de antes).
-                val libraryHeader: (@Composable () -> Unit)? = if (!hasTracks) null else {
-                    {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = if (useTvLayout) 0.dp else 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else PHONE_GRID_GAP)
-                        ) {
-                            if (state.continueWatching.isNotEmpty()) {
+                // Um bloco por trilha (item próprio da grade), em vez de um cabeçalho único.
+                val headerBlocks: List<GridBlock> = if (!hasTracks) emptyList() else buildList {
+                            if (state.continueWatching.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}cw", "row16x9") {
                                 ContinueWatchingRow(
                                     items = state.continueWatching,
                                     showCovers = state.showCovers,
@@ -644,8 +650,8 @@ fun MediaLibraryScreen(
                                     focusRequesterFor = { id -> trackFocusRequesters.getOrPut("cw_$id") { FocusRequester() } },
                                     onPlay = playFromTrack
                                 )
-                            }
-                            if (state.recommendations.isNotEmpty()) {
+                            })
+                            if (state.recommendations.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}rec", "rowPoster") {
                                 PosterTrackRow(
                                     label = "Recomendados para você",
                                     items = state.recommendations,
@@ -656,13 +662,12 @@ fun MediaLibraryScreen(
                                     focusRequesterFor = { id -> trackFocusRequesters.getOrPut("rec_$id") { FocusRequester() } },
                                     onPlay = playFromTrack
                                 )
-                            }
-                            if (gridItems.isNotEmpty()) {
+                            })
+                            if (gridItems.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}title", "title") {
                                 LibrarySectionTitle("Todos os títulos", useTvLayout)
-                            }
-                        }
-                    }
+                            })
                 }
+                currentHeaderKeys = headerBlocks.map { it.key }
 
                 // Grade: na TV mantém a folga para o foco crescer; no celular segue o grid de 8pt
                 // (16 entre colunas e linhas) e reserva embaixo o espaço da tab bar, rolando por trás dela.
@@ -817,7 +822,7 @@ fun MediaLibraryScreen(
                                 loadMoreRequested = true
                                 viewModel.onAction(MediaLibraryAction.LoadMore)
                             },
-                            headerContent = libraryHeader
+                            headerBlocks = headerBlocks
                         )
                     }
                 }

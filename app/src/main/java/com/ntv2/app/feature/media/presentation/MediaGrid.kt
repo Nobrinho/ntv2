@@ -232,6 +232,15 @@ internal val PHONE_GRID_GAP = 16.dp
 internal const val AUTO_LOAD_THRESHOLD = 10
 internal val CARD_TITLE_H = 56.dp
 
+/**
+ * Um bloco de largura total antes dos cards (destaque, trilha, título). Cada bloco é um item próprio da
+ * grade: fora da tela é descartado, e [contentType] deixa uma trilha reaproveitar a composição de outra.
+ */
+internal class GridBlock(val key: String, val contentType: String, val content: @Composable () -> Unit)
+
+/** Prefixo das keys dos blocos (nunca colide com mediaId de card). */
+internal const val GRID_BLOCK_PREFIX = "blk_"
+
 @Composable
 internal fun LazyMediaGrid(
     items: List<MediaCardUi>,
@@ -248,8 +257,8 @@ internal fun LazyMediaGrid(
     loadMoreFocus: FocusRequester,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
-    // Conteúdo fixo no topo da grade (trilhas de personalização), rolando junto com os cards.
-    headerContent: (@Composable () -> Unit)? = null,
+    // Blocos no topo da grade (destaque, trilhas, título), rolando junto com os cards.
+    headerBlocks: List<GridBlock> = emptyList(),
     // Folga nas bordas: na TV o card focado cresce e ganha o aro; no celular o protótipo alinha a grade à margem.
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
     horizontalGap: Dp = GRID_GAP,
@@ -262,14 +271,14 @@ internal fun LazyMediaGrid(
     val scope = rememberCoroutineScope()
     val state = gridState.staggered
     SideEffect { gridState.uniform = uniform }
-    val hasHeader = headerContent != null
+    val hasHeader = headerBlocks.isNotEmpty()
     val revealMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { FOCUS_REVEAL_MARGIN.toPx() }
     // Grade de alturas mistas: a busca espacial padrão do ↑/↓ às vezes pula de coluna.
     // Aqui ↑/↓ seguem a mesma coluna (lane); se o alvo não está visível, rola um card e tenta de novo.
     fun moveInLane(mediaId: String, down: Boolean): Boolean {
         val cur = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == mediaId } ?: return false
         fun target() = state.layoutInfo.visibleItemsInfo
-            .filter { it.lane == cur.lane && it.key != "load-more" && it.key != "library-header" }
+            .filter { it.lane == cur.lane && it.key != "load-more" && (it.key as? String)?.startsWith(GRID_BLOCK_PREFIX) != true }
             .filter { if (down) it.index > cur.index else it.index < cur.index }
             .let { l -> if (down) l.minByOrNull { it.index } else l.maxByOrNull { it.index } }
         fun focusLoadMore(): Boolean = down && hasMore &&
@@ -352,7 +361,7 @@ internal fun LazyMediaGrid(
             ) {
                 val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan =
                     { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
-                if (headerContent != null) item(key = "library-header", span = full) { headerContent() }
+                headerBlocks.forEach { b -> item(key = b.key, span = full, contentType = b.contentType) { b.content() } }
                 items(items = items, key = { it.mediaId }, contentType = { if (it.posterPath != null) 0 else 1 }) { card(it) }
                 if (hasMore) item(key = "load-more", span = full) { loadMore() }
             }
@@ -364,10 +373,8 @@ internal fun LazyMediaGrid(
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
             verticalItemSpacing = verticalGap
         ) {
-            if (headerContent != null) {
-                item(key = "library-header", span = StaggeredGridItemSpan.FullLine) {
-                    headerContent()
-                }
+            headerBlocks.forEach { b ->
+                item(key = b.key, span = StaggeredGridItemSpan.FullLine, contentType = b.contentType) { b.content() }
             }
             items(
                 items = items,

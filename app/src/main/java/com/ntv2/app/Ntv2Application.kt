@@ -33,6 +33,8 @@ class Ntv2Application : Application(), ImageLoaderFactory {
             // Fora da main: montar estes dois constrói TDLib, Room, perfis (SharedPreferences) e HTTP,
             // o que atrasava a 1ª tela na abertura a frio do Fire TV.
             // Limpeza automática do armazenamento (órfãos de sessões anteriores + tetos de cache).
+            // Perfis antes de tudo: a 1ª tela os lê e montar na main lia SharedPreferences em disco.
+            appContainer.profileStore
             appContainer.storageJanitor.start()
             // Sincroniza a personalização na abertura (no-op com o backend desligado).
             appContainer.personalizationSync?.requestNow()

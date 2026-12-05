@@ -12,6 +12,8 @@
     native <methods>;
     java.nio.ByteBuffer growOutputBuffer(androidx.media3.decoder.SimpleDecoderOutputBuffer, int);
 }
+# O JNI acha growOutputBuffer pela assinatura com este nome de classe; não depender da regra implícita.
+-keepnames class androidx.media3.decoder.SimpleDecoderOutputBuffer
 -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
     public <init>(android.os.Handler, androidx.media3.exoplayer.audio.AudioRendererEventListener, androidx.media3.exoplayer.audio.AudioSink);
 }

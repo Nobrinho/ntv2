@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -1111,7 +1112,8 @@ class RealTdlibGateway(
         if (client != null) return
         initMutex.withLock {
             if (client != null) return
-            if (!isNativeTdlibAvailable()) {
+            // loadLibrary do tdjni (15–22 MB) não pode rodar na main (chamado do viewModelScope do login).
+            if (!withContext(Dispatchers.IO) { isNativeTdlibAvailable() }) {
                 auth.value = TdAuthorizationState.Error(
                     nativeFailureReason() ?: "Biblioteca nativa TDLib indisponível no dispositivo"
                 )

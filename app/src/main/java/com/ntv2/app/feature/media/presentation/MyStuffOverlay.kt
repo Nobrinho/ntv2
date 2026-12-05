@@ -148,7 +148,7 @@ private fun ContinueList(
         MyStuffEmpty("Nada em andamento. Comece a assistir algo e ele aparece aqui."); return
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = contentPadding) {
-        items(items, key = { it.mediaId }) { media ->
+        items(items, key = { it.mediaId }, contentType = { "row" }) { media ->
             MyStuffMediaRow(
                 media = media,
                 showCovers = showCovers,
@@ -185,8 +185,8 @@ private fun HistoryList(
     val grouped = remember(entries) { entries.groupBy { dayBucket(it.updatedAt) } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = contentPadding) {
         grouped.forEach { (label, rows) ->
-            item(key = "d_$label") { MyStuffDayLabel(label, useTvLayout = false) }
-            items(rows, key = { it.card.mediaId }) { entry ->
+            item(key = "d_$label", contentType = "day") { MyStuffDayLabel(label, useTvLayout = false) }
+            items(rows, key = { it.card.mediaId }, contentType = { "row" }) { entry ->
                 MyStuffMediaRow(
                     media = entry.card,
                     showCovers = showCovers,

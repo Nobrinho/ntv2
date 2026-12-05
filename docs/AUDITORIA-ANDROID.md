@@ -1,260 +1,258 @@
-# Auditoria Android — ntv2 (05/12/2026)
+# Auditoria Android — ntv2
 
-Somente leitura: nenhum código alterado, sem build de release, sem aparelho.
+Data: 05/12/2026. Auditoria somente leitura: nenhum código foi alterado, nenhum build de release foi rodado e nada foi instalado no aparelho.
 
-**Limitação:** o Context7 pede autorização (`/mcp`) e não estava disponível. As afirmações sobre API
-de biblioteca abaixo estão marcadas **[não conferido no Context7]** e devem ser confirmadas na versão
-do `gradle/libs.versions.toml` antes de corrigir. Nenhuma correção proposta exige subir Compose,
-Navigation, DataStore, Cast ou MediaRouter.
+**Limitações:**
+- O Context7 não estava disponível: o servidor pede autorização por `/mcp`. Por isso, o que este relatório diz sobre APIs de bibliotecas foi conferido no código local (os jars no cache do Gradle e o mapping do build `benchmark`), e não na documentação oficial. Os itens que dependem de comportamento interno de biblioteca estão marcados como **(confirmar no trace)**.
+- Versões envolvidas, todas de `gradle/libs.versions.toml`: Compose BOM 2026.09.00 (foundation 1.12.x), Media3 1.11.1, Coil 2.7.0, Room 2.8.5 e AGP 9.5.3.
+- Nada aqui exige subir Compose, Navigation, DataStore, Cast ou MediaRouter.
 
-Esforço: P = horas, M = 1–2 dias, G = mais que isso.
+**Auditoria anterior:** a versão de mais cedo deste arquivo, com a lista do que já foi corrigido, está no commit `a8f6314` (`git show a8f6314:docs/AUDITORIA-ANDROID.md`). Os achados abaixo são novos ou ainda estão abertos no código atual.
 
-## Situação das correções (05/12/2026)
+**Status (05/12/2026, mesmo dia):** corrigidos J1–J4, A1, A2, C1, C3, C4, C5 (deslize desligado de vez; a API ficou para não mexer nas telas), C6 e R2. Ficaram abertos: R1 (mantido por decisão anterior), C2 (baixo) e as lacunas de teste T1–T7. Testado no Fire TV (bench com R8): login, abas, detalhes de série, player e painel de rede. O caminho de crescimento do buffer do FFmpeg (J1) não foi exercitado no aparelho: faltou um arquivo com DTS/TrueHD.
 
-- **Corrigidos:** A1 (`onCreate` → IO), C2 (posição como função/lambda), C3 (`contentType`), J1, J2, J3
-  (`ffmpeg_jni.cc`), R2 e R3 (regras mais estreitas), e o teste de migração no CI
-  (`.github/workflows/migration.yml`, roda quando o banco muda).
-- **Revistos e descartados ao corrigir:**
-  - **A2:** o `DEFAULT_RELEASE_TIMEOUT_MS` do Media3 1.11.1 já é 500 ms (conferido no jar). O
-    `release()` já tem limite; não é risco de ANR.
-  - **C1:** o callback só faz trabalho de verdade no item focado. Trocar por `onPlaced` faria o anel
-    parar de acompanhar o card quando a lista vertical rola. Rebaixado para baixo; só mexer se o
-    trace T1 mostrar custo.
-  - **R1:** as classes do `TdApi` são quase só campos, construtores e `getConstructor()`, que o JNI
-    usa. Estreitar a regra não reduz o dex de forma relevante; mantida.
-  - **A3:** ganho desprezível; tornar assíncrono exigiria reordenar leituras do player na main.
-- **Lacunas de teste 2–6:** não implementadas (só a 1, o CI de migração).
+Esforço: **P** = até 1 h · **M** = algumas horas · **G** = 1 dia ou mais.
 
 ---
 
-## 1. ANR (`/anr-audit-and-fix`)
+## 1. ANR (anr-audit-and-fix)
 
-### Médio
-
-**A1. `Application.onCreate` monta a árvore de dependências na main thread**
-- `app/src/main/java/com/ntv2/app/Ntv2Application.kt:20-26`
-- `storageJanitor.start()` (linha 22) força o `lazy` de `StorageJanitor` → `RealTdlibGateway`
-  (`di/AppContainer.kt:152,189`), que no `init` registra o callback de rede
-  (`RealTdlibGateway.kt:145-175`). `personalizationSync?.requestNow()` (linha 26) força `syncRunner`
-  (`AppContainer.kt:460-478`) → `appDatabase`, `profileStore` (primeira leitura do
-  `SharedPreferences` "nbr_profiles" + parse de JSON, `ProfileStore.kt:87,251`), `getSharedPreferences("sync_status")`
-  e `backendSession`/`OkHttpClient`.
-- Cenário: no Fire TV Stick (eMMC lento, abertura a frio depois de um reboot), a 1ª leitura dos
-  `SharedPreferences` e o carregamento de classes atrasam a primeira tela. Não chega aos 5 s de ANR de
-  input, mas soma no tempo de abertura; e se a migração do PIN (`ProfileStore.kt:251`) reescrever, a
-  escrita é `apply()` (ok).
-- Correção: chamar `storageJanitor.start()` e `personalizationSync?.requestNow()` dentro do
-  `scope.launch` de `startBackend()` (já em `Dispatchers.IO`). O `lazy` é sincronizado, então construir
-  fora da main é seguro.
-- Esforço: P.
-
-**A2. `ExoPlayer.release()` na main thread ao sair do player**
-- `core/player/session/DefaultPlaybackCoordinator.kt:673-678`
-- Cenário: no AFTKM com o decoder MTK travado (já visto, ver memória de Fire TV), `release()` espera a
-  thread de reprodução liberar o codec; a main fica parada até o timeout de release. Com o FFmpeg em
-  software decodificando TrueHD/DTS, o mesmo vale. Não há `setReleaseTimeoutMs` no projeto.
-- Correção: definir explicitamente `ExoPlayer.Builder.setReleaseTimeoutMs(...)` curto no
-  `ExoPlayerProvider` para limitar a espera **[não conferido no Context7: confirmar nome e default em
-  Media3 da versão do toml]**. Validar com o trace T2 da seção 6 antes de mexer.
-- Esforço: P.
-
-### Baixo
-
-**A3. `LocalStreamServer.serve()` abre `ServerSocket` sob `@Synchronized` na main**
-- `core/cast/LocalStreamServer.kt:47-65`, chamado de `feature/playback/presentation/PlayerScreenViewModel.kt:274`.
-- Bind em IP literal e `NetworkInterface` são rápidos; risco real baixo. Só ficaria lento se
-  `localIpv4()` enumerasse muitas interfaces. Correção opcional: `withContext(Dispatchers.IO)` na chamada. P.
-
-**A4. `commit()` síncrono em `TdlibDatabaseKey`** (`core/telegram/tdlib/TdlibDatabaseKey.kt:63,71,76,86`)
-- Proposital e correto (a chave precisa estar no disco antes do TDLib cifrar). Só é chamado de
-  `RealTdlibGateway.openDatabase()` (suspend, escopo `Dispatchers.IO`, linha 1261). **Não é risco**;
-  listado para registro.
-
-### Descartados (verificados)
-- `runBlocking` em `GrowingFileDataSource.kt:258,305,446` e `MultiPartDataSource.kt:114`: rodam na
-  thread de carregamento do ExoPlayer (`DataSource.open/read`), não na main.
-- `Thread.sleep` em `DiskEvictor.kt:79` e `GrowingFileDataSource.kt:281,294`: threads de I/O.
-- `synchronized` em `ProfileStore`, `TelemetryLogger`, `RemoteCatalogSearch`: seções curtas, sem I/O
-  bloqueante (a escrita em `ProfileStore.writePrefs` usa `apply()`, `ProfileStore.kt:214`).
-- `PlayerScreenViewModel.onCleared` (linha 406): já sai da main com `GlobalScope.launch(IO)`.
-- DAOs do Room: os não-`suspend` retornam `Flow`.
-- `InstallResultReceiver.onReceive`: só lê extras e chama `startActivity`.
-
----
-
-## 2. Performance do Compose (`/jetpack-compose-performance`)
-
-O código já segue boa parte das regras: animações lidas dentro de `graphicsLayer`
-(`ImageEntrance.kt`, `CardLoading.kt:291`, `NavRail.kt:156`), `derivedStateOf` para o fim do fade
-(`CardLoading.kt:263`), ticker de posição só com controles visíveis (`PlaybackScreen.kt:356-371`).
+Veredito: **há risco de ANR, no máximo alto**, no carregamento do TDLib durante a abertura do app.
 
 ### Alto
 
-**C1. `focusGlideTarget` usa `onGloballyPositioned` em cada card das fileiras**
-- `core/ui/FocusGlide.kt:209,221` (27 usos em `feature/`).
-- Cenário: ao segurar o D-pad para a direita numa fileira do catálogo no Fire TV, cada quadro de rolagem
-  dispara o callback em todos os cards visíveis e pré-carregados, e o focado chama `boundsOf` +
-  `onPositioned` a cada quadro. É trabalho no layout de cada frame, no pior momento (rolagem contínua).
-- Correção: trocar por `Modifier.onPlaced` (ou `onLayoutRectChanged`, se existir na versão do BOM
-  2026.09 **[não conferido no Context7]**) e guardar só as coordenadas; calcular os limites sob demanda
-  em `onFocusChanged`. Para o item focado durante a rolagem, ler as coordenadas no momento em que o anel
-  desenha. Manter o comportamento visual do anel.
-- Esforço: M.
-
-### Médio
-
-**C2. Posição do player é estado do `PlaybackScreen` inteiro**
-- `feature/playback/presentation/PlaybackScreen.kt:271,342,617,718` (composable de ~670 linhas, 102–776).
-- Cenário: com os controles abertos, a cada 500 ms `positionMs` muda e o corpo inteiro de `PlaybackScreen`
-  recompõe (overlay, abas, painel de rede). No Fire TV isso coincide com o D-pad de seek e pode dar
-  engasgos na barra.
-- Correção: passar `positionMs` como lambda (`() -> Long`) até a barra de tempo
-  (`PlayerControlWidgets.kt:216`) e ao `NetworkStatusOverlay`, para que só eles leiam o estado. P–M.
-
-**C3. Itens lazy sem `contentType`**
-- `ContinueWatchingRow.kt:110,299`; `ChannelSelectionScreen.kt:253,385`; `HistoryOverlay.kt:179`;
-  `MediaGrid.kt:811`; `MediaSearchViews.kt:115,126,207,215`.
-- Cenário: na busca (`MediaSearchViews`) a grade mistura séries e filmes; sem `contentType` o Compose
-  reutiliza slots entre tipos diferentes e recompõe mais ao rolar. `MediaGrid.kt:354,370` já faz certo.
-- Correção: `contentType = { "series" }`/`{ "media" }` etc. P.
+**A1. `libtdjni.so` (15–22 MB) é carregada na thread principal no início do app.**
+- **Onde:**
+  - `feature/auth/presentation/viewmodel/LoginViewModel.kt:118-125`
+  - `core/telegram/tdlib/RealTdlibGateway.kt:82-100`, `:1110-1128`
+- **Cadeia de chamadas verificada:**
+  1. O `LoginViewModel.initialize()` usa `viewModelScope.launch`, que roda na thread principal (Main).
+  2. `TelegramAuthRepository.initialize`
+  3. `TdlibTelegramAuthDataSource.initialize` (linha 67)
+  4. `RealTdlibGateway.initialize`
+  5. `ensureConfigured`
+  6. `ensureClient`
+  7. `isNativeTdlibAvailable()`, que faz `System.loadLibrary("tdjni")`, além de reflexão em `TdApi`.
+- **Por que bloqueia:** nenhum trecho dessa cadeia troca de dispatcher. A biblioteca nativa é carregada (`dlopen` e relocação de 22 MB) na thread principal. O `Client.create` também roda ali.
+- **Quando aparece:** a tela de Login é sempre montada por trás do splash, mesmo para quem já está logado (`AppNavHost.kt:121`). Na abertura a frio do Fire TV (AFTKM), o splash trava e engasga enquanto a `.so` carrega. Num aparelho lento, com o armazenamento ocupado, um toque de tecla nesse intervalo pode virar ANR.
+- **Agravante:** `isNativeTdlibAvailable` usa `synchronized(this)`. Se uma corrotina de IO já estiver carregando a biblioteca, a thread principal fica esperando no lock.
+- **Correção:** envolver o corpo de `ensureClient()` (ou só `isNativeTdlibAvailable()` mais `Client.create`) em `withContext(Dispatchers.IO)`. Outra opção é carregar a `.so` num `Dispatchers.IO` disparado no `Ntv2Application.startBackend()`, antes de o Login pedir.
+- **Esforço:** P.
 
 ### Baixo
 
-**C4. `BoxWithConstraints` dentro de fileira** — `ContinueWatchingRow.kt:271` envolve a `LazyRow`
-(não está dentro de cada item, então o custo é uma subcomposição por fileira). Só mexer se o trace T1
-mostrar custo. P.
+**A2. Perfis lidos do `SharedPreferences` na thread principal, durante a composição.**
+- **Onde:** `core/navigation/AppNavHost.kt:208` (`remember { appContainer.profileStore }`) e `core/profiles/ProfileStore.kt:86-97`.
+- **Problema:** na primeira composição, o construtor lê `nbr_profiles` do disco: `loadTombstones`, `loadProfiles` e `getString`.
+- **Quando aparece:** o arquivo é pequeno, então custa alguns ms. Vira um problema se crescer, ou se o disco estiver lento logo após o boot.
+- **Correção:** pré-carregar `appContainer.profileStore` no `startBackend()` (IO), como já é feito com outros componentes.
+- **Esforço:** P.
 
-**C5. `LocalContext.current` em `CardLoading.kt:224`** — lido por card. Custo pequeno; resolver no pai
-só se o trace mostrar. P.
+### Candidatos descartados (verificados)
+
+| Candidato | Motivo do descarte |
+|---|---|
+| `GrowingFileDataSource.kt:258,305,446` e `MultiPartDataSource.kt:114` (`runBlocking`) | Rodam na thread de carregamento do ExoPlayer ou no worker do `LocalStreamServer`, não na principal. |
+| `TdlibDatabaseKey.kt:63-86` (`commit()` e Keystore) | Chamados por `openDatabase()`, dentro de `scope.launch` com `Dispatchers.IO` (`RealTdlibGateway.kt:1209`). |
+| `SupabaseClient.kt:54` e `SearchIndexRepository.kt:311` (`execute()`) | Chamadores em IO (o `ioDispatcher` do ViewModel). |
+| `Ntv2Application.onCreate` | O trabalho pesado já roda em `Dispatchers.IO` (`startBackend`). |
+| `InstallResultReceiver` | `onReceive` só faz `startActivity` e log, sem I/O. |
+| Room | Todos os DAOs são `suspend` ou `Flow`. |
+| `MediaLibraryViewModel` | As chamadas ao `progressStore` usam `withContext(ioDispatcher)`. |
+| `DefaultPlaybackCoordinator.release()` (`ExoPlayer.release()`) | Thread não estabelecida: não há chamador do `release()` em produção (só `releasePrevious`/`releaseIfOwner`). |
+| Locks em `ProfileStore`, `TelemetryLogger` e `CoverLoading` | Trechos curtos e só em memória. |
 
 ---
 
-## 3. Fronteira JNI (`/android-jni-security`)
+## 2. Compose (jetpack-compose-performance)
+
+Pré-requisitos ok:
+- O build `benchmark` usa R8, como o release.
+- O baseline profile existe, mas tem 41 linhas escritas à mão (outubro) e não cobre a home atual (ver T5).
 
 ### Médio
 
-**J1. `ffmpegDecode` não confere os endereços nem a capacidade dos `ByteBuffer`**
-- `ffmpeg-decoder/src/main/jni/ffmpeg_jni.cc:144-152`
-- `GetDirectBufferAddress` pode voltar `NULL` (buffer não-direto) e `inputSize`/`outputSize` não são
-  comparados com `GetDirectBufferCapacity`. Hoje o Java (`FfmpegAudioDecoder`) sempre passa buffers
-  diretos e tamanhos coerentes, então não há caminho de exploração conhecido; mas um erro no lado Java
-  vira leitura/escrita fora do buffer em vez de exceção.
-- Correção: checar `NULL` e `size <= capacity` e retornar erro. P (exige recompilar o módulo, ver skill
-  `ntv2-ffmpeg-rebuild`; o `.cc` é compilado pelo CMake do módulo, não pelo FFmpeg).
+**C1. A tela inteira do player recompõe 2 vezes por segundo durante o filme, mesmo com os controles escondidos.**
+- **Onde:**
+  - `feature/playback/presentation/PlaybackScreen.kt:117`: a tela coleta o `uiState` inteiro.
+  - `core/player/session/DefaultPlaybackCoordinator.kt:709-718`: emite `downloadedBytes`/`progressBytes` a cada `FILE_STATE_SAMPLE_MS`, por `sample`.
+- **Problema:** cada amostra do download cria um `PlaybackSnapshot` novo. A tela lê o estado inteiro com `by`, então o `PlaybackScreen` recompõe por completo a cada amostra.
+- **Quando aparece:** no Fire TV, durante a reprodução em 4K com o decoder já no limite, a thread de UI faz trabalho de composição contínuo e disputa CPU com o renderizador.
+- **Correção:** separar os bytes de download num `StateFlow` próprio, coletado só pelo painel de rede (`NetworkStatusOverlay`), e lido em lambda, como `positionMs` já é. O resto da tela lê um `derivedStateOf` sem esses campos, o mesmo padrão de `withoutSearchTyping()` da Biblioteca.
+- **Esforço:** M.
 
-**J2. `swr_convert` recebe tamanho em bytes como contagem de amostras**
-- `ffmpeg_jni.cc:333-347`: `bufferOutSize = outSampleSize * channelCount * outSamples` (bytes) é
-  passado como `out_count` (amostras por canal). A capacidade anunciada fica maior que a real.
-- Cenário: hoje não estoura porque o resample entrega no máximo `outSamples` (estimativa de
-  `swr_get_out_samples`); se essa estimativa ficar curta (mudança de taxa no meio do fluxo DTS/TrueHD),
-  o `swr_convert` pode escrever além do buffer. O código veio do Media3 upstream.
-- Correção: passar `outSamples`. P.
+**C3. Cada capa vinda do cache de memória faz o card compor 2 vezes.** (confirmar no trace)
+- **Onde:** `core/ui/CardLoading.kt:255-290`.
+- **Problema:** `loaded` e `fromMemory` são lidos na composição (`animationSpec`, `if (showLoading && !fadeDone ...)`) e escritos pelo callback `onState` do `AsyncImage`, depois do pass. No Coil 2.7, um acerto no cache de memória entrega `Success` logo após a composição, o que agenda uma segunda composição de cada card que entra na tela.
+- **Quando aparece:** na rolagem por D-pad da grade (3.310 títulos), cada nova linha de 6 cards compõe duas vezes.
+- **Correção:**
+  - Usar `rememberAsyncImagePainter` e ler `painter.state` só no desenho (`graphicsLayer`/`drawBehind`).
+  - Ou consultar o cache antes de compor: `imageLoader.memoryCache?.get(key) != null` dentro de `remember(cover)`, para decidir `fromMemory` sem esperar o callback.
+- **Esforço:** M.
 
 ### Baixo
 
-**J3. `extradata` sem zerar o padding** — `ffmpeg_jni.cc:244-252`: `av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE)`
-sem `memset` do padding (o FFmpeg exige zeros). Correção: `av_mallocz` ou `memset`. P.
+**C2. Com os controles visíveis, a posição é passada como valor ao overlay.**
+- **Onde:** `PlaybackScreen.kt:360-372` (ticker de 500 ms) e `:618` (`positionMs = displayPositionMs()`).
+- **Problema:** a leitura acontece dentro da lambda `controlsOverlay`, que tem escopo próprio. Por isso, só o `StreamingControlsOverlay` recompõe a cada 500 ms com os controles abertos; os filhos estáveis são pulados. O custo é pequeno.
+- **Correção:** passar `positionMs: () -> Long` para `StreamingControlsOverlay` e para a barra, como já é feito em `NetworkStatusOverlay` (`:719`).
+- **Esforço:** P.
 
-**J4. `GrowOutputBufferCallback` não limpa a exceção** — `ffmpeg_jni.cc:160-168`: `ExceptionDescribe`
-sem `ExceptionClear`, e o caminho de erro ainda roda `av_frame_free` (não-JNI, ok) e retorna; a exceção
-propaga ao Java, o que é o esperado. Registro apenas; sem correção necessária.
+**C4. Listas lazy sem `contentType`.**
+- **Onde:** `MyStuffOverlay.kt:151`, `:189`; `SeriesDetailsOverlay.kt:315`, `:404`.
+- **Problema:** sem `contentType`, os slots não são reaproveitados entre tipos de item.
+- **Quando aparece:** listas de episódios de séries longas.
+- **Correção:** adicionar `contentType = { "episode" }` e similares.
+- **Esforço:** P.
+
+**C5. Código morto do anel deslizante.**
+- **Onde:** `core/ui/FocusGlide.kt:57` (`DISABLE_GLIDE = true`) e `:184-230`.
+- **Problema:** o anel deslizante está desligado e o comentário já pede para apagar. Ainda há `onGloballyPositioned` pronto para voltar.
+- **Correção:** remover o deslize e manter só o anel por card. Também reduz a superfície de `onGloballyPositioned`.
+- **Esforço:** P.
+
+**C6. `moveInLane` lê o estado errado na grade de linhas fixas.**
+- **Onde:** `MediaGrid.kt:278-304`.
+- **Problema:** a função lê `state` (o estado da grade em mosaico) mesmo quando a grade é a de linhas fixas (`uniform`). Ali, `visibleItemsInfo` vem vazio e a função devolve `false` sem fazer nada. Funciona por acaso, pela busca de foco padrão.
+- **Correção:** retornar cedo quando `uniform`, ou usar `gridState.fixed`.
+- **Esforço:** P.
 
 ### Descartados
-- `libntv2io` (`app/src/main/cpp/ntv2_fileio.c`): valida `fd/offset/length`, usa `fallocate64`
-  (corrige o off_t de 32 bits no armv7) e recebe só o `fd` de um `ParcelFileDescriptor` aberto no
-  Kotlin (`NativeFileIo.kt:29`), sem fechar. `external` é `private`. Sem TOCTOU de caminho no C.
-  Resta só a troca do arquivo pelo TDLib entre a decisão e o `open` — tratada pela geração do
-  `DiskEvictor` (`DiskEvictor.kt:53,93`).
-- Sem chaves no C/C++; sem `JNIEnv`/local ref em global (`growOutputBufferMethod` é `jmethodID`, que é
-  válido entre threads).
+
+| Candidato | Motivo do descarte |
+|---|---|
+| Biblioteca recompor a cada card focado | `VideoFocused` só é enviado no clique; o foco atualiza arrays que não são estado. |
+| `BoxWithConstraints` em `MediaGrid.kt:255`, `MediaLibraryScreen.kt:525` e `HomeHero.kt:371` | Envolvem a grade ou tela inteira, não cada item da lista. |
+| `coverAlpha` | Lido dentro de `graphicsLayer`, ou seja, já só no desenho. |
+| `LazyRow`/`LazyGrid` da home e da busca | Todos têm `key` e `contentType`. |
 
 ---
 
-## 4. Regras do R8 (`/r8-analyzer`)
+## 3. JNI (android-jni-security)
 
-Sem pontuações de impacto: o analisador (`:app:analyzeReleaseR8Config`, AGP 9.5) exige compilar a
-release, o que foi vetado. Achados por leitura das regras (`app/proguard-rules.pro`).
+### Alto
 
-### Médio
-
-**R1. `-keep class org.drinkless.tdlib.** { *; }` (linha 5)** — mantém todos os membros de milhares de
-classes `TdApi$*`, inclusive métodos que o JNI não usa. O JNI precisa dos nomes de classe, campos e
-construtores. Alternativa: `-keep class org.drinkless.tdlib.TdApi$* { <init>(...); <fields>; }` +
-`-keep class org.drinkless.tdlib.Client { *; }` + o campo `GIT_COMMIT_HASH` (lido por reflexão em
-`RealTdlibGateway.kt:119`). Ganho provável em tamanho do dex; **risco alto** (crash no login se faltar
-algo): só com teste de login/reprodução na release-benchmark no Fire TV. Esforço: M.
+**J1. `ffmpeg_jni.cc` sobrescreve o áudio já decodificado quando o buffer de saída cresce.**
+- **Onde:** `ffmpeg-decoder/src/main/jni/ffmpeg_jni.cc:170-179` (callback) e `:346-353`, `:373` (uso).
+- **Problema:**
+  1. Dentro do laço de quadros, `outputBuffer` avança `bufferOutSize` a cada quadro (`:373`).
+  2. Quando falta espaço, `growBuffer(outputSize)` devolve o **início** do buffer novo (`GetDirectBufferAddress(newOutputData)`, `:178`).
+  3. O Java (`SimpleDecoderOutputBuffer.grow`) copia os bytes antigos, mas o próximo `swr_convert` escreve a partir do byte 0, por cima dos quadros anteriores.
+  4. Mesmo assim, `outSize` continua somando, então o fim do buffer fica com lixo do buffer novo (zeros ou dados antigos).
+- **Quando aparece:** um pacote com vários quadros que passa do tamanho inicial do buffer, comum em TrueHD/Atmos e DTS-HD de remux 4K. O resultado são estalos, ruído ou silêncio no software decoder que o Fire TV usa para AC3/EAC3/DTS/TrueHD.
+- **Correção:** devolver `GetDirectBufferAddress(newOutputData) + outSize`, passando `outSize` ao callback. Também tratar `newOutputData == nullptr` antes de `GetDirectBufferAddress`, e checar `GetDirectBufferCapacity(newOutputData) >= requiredSize`.
+- **Esforço:** P, mais o teste T1.
 
 ### Baixo
 
-**R2. `-keep class androidx.media3.decoder.ffmpeg.** { *; }` (linha 9)** — necessário em parte
-(`FindClass`/`RegisterNatives` em `ffmpeg_jni.cc:397-415` e `Class.forName` do
-`EXTENSION_RENDERER_MODE_ON` em `ExoPlayerProvider.kt:48`), mas amplo. Pacote pequeno, ganho pequeno.
-Pode virar: `FfmpegAudioDecoder { native <methods>; growOutputBuffer(...); }` + construtores de
-`FfmpegAudioRenderer`. P.
+**J2. Faltam checagens de exceção e de `NULL` no `ffmpeg_jni.cc`.**
+- **Onde:** `ffmpeg_jni.cc:236-238` (`GetStringUTFChars` sem checar `NULL`) e `:251-263` (`GetByteArrayRegion` sem `ExceptionCheck`).
+- **Problema:** se faltar memória, `avcodec_find_decoder_by_name(NULL)` falha, e o `extradata` pode seguir parcialmente copiado.
+- **Correção:** checar `NULL` e `ExceptionCheck()`, liberando o contexto antes de sair.
+- **Esforço:** P.
 
-**R3. `CastOptionsProvider { *; }` (linha 17)** — basta `{ <init>(); }`. P.
+**J3. A exceção do `growOutputBuffer` fica pendente sem ser limpa.**
+- **Onde:** `ffmpeg_jni.cc:173-176`.
+- **Problema:** depois de `ExceptionDescribe()`, a função devolve `nullptr` com a exceção ainda pendente, e o código segue chamando `av_frame_free`. Não chama a JNI, então é seguro hoje, mas qualquer chamada JNI adicionada nesse caminho viola a regra.
+- **Correção:** documentar com um comentário; se alguma chamada JNI for adicionada ali, limpar a exceção antes.
+- **Esforço:** P.
 
-**R4. `NativeFileIo { native <methods>; }` (linha 12)** — provavelmente redundante com o
-`-keepclasseswithmembernames ... native <methods>` do `proguard-android-optimize.txt`, mas é barato e
-documenta a intenção. Manter.
+**J4. Sem endurecimento no build nativo.**
+- **Onde:** `ffmpeg-decoder/src/main/jni/CMakeLists.txt` e `app/src/main/cpp/CMakeLists.txt`.
+- **Problema:** não usam `-fvisibility=hidden` nem `-Wl,--exclude-libs,ALL`, então exportam os símbolos internos das libs estáticas do FFmpeg.
+- **Correção:** adicionar os dois flags. O `JNI_OnLoad` já usa `RegisterNatives`, então nada depende de símbolo exportado além dele.
+- **Esforço:** P.
 
----
+### Verificado e ok
 
-## 5. Estratégia de testes (`/testing-setup`, só análise)
-
-Situação: 78 testes JVM (JUnit4 + coroutines-test, sem mock framework — usa fakes), cobrindo bem
-multipart, sync, catálogo, políticas do player e repositórios. 1 teste instrumentado
-(`app/src/androidTest/.../AppDatabaseMigrationTest.kt`, migrações 1→6 manuais). CI (`test.yml`) roda
-`testDebugUnitTest` + `lintDebug`. Sem Robolectric, sem testes de UI Compose, sem screenshot.
-
-Lacunas por prioridade:
-1. **Migração do Room fora do CI** (alta): o teste existe mas só roda com emulador manual. Uma versão 7
-   quebrada só aparece no aparelho do usuário. Rodar em CI com emulador (job separado) ou exigir antes de
-   cada mudança de schema. M.
-2. **`GrowingFileDataSource` / `MultiPartDataSource` sem teste direto** (alta): é a parte com
-   `runBlocking`, espera de cobertura e rebaixamento (`resetLocalCopyAt`). Há testes das políticas
-   (`StallPolicy`, `PartialReadPlanner`, `DiskWindowPolicy`), mas não do laço de leitura. Teste JVM com
-   fake do `partialFileAccessor` e arquivo temporário. M.
-3. **`LocalStreamServer`** (média): só o parse de Range é testado (`ParseRangeTest`); faltam token
-   inválido, `stop()` com cliente lendo e troca de IP. P–M.
-4. **Navegação por D-pad / foco** (média): nenhuma cobertura de UI; regressões de foco são o principal
-   risco de TV. Exigiria Compose UI test (instalar `ui-test-junit4` + Robolectric) — **não instalado,
-   decisão sua**. M.
-5. **`TdlibDatabaseKey`** (baixa): o plano de chaves (`TdlibKeyPlanTest`) é testado, o armazenamento
-   com Keystore não (só instrumentado). P.
-6. `:ffmpeg-decoder` sem testes (baixa): coberto na prática pelo uso; um teste instrumentado de decode
-   de uma amostra AC3 curta pegaria quebra na recompilação. M.
+- **libntv2io:**
+  - `NativeFileIo.punch` abre o arquivo no Kotlin (`ParcelFileDescriptor.open`) e passa só o `fd` ao nativo, sem TOCTOU.
+  - O nativo valida `fd`, `offset` e `length`, e usa `fallocate64` (offsets acima de 2 GB no ARMv7).
+  - O `external` é `private` e tem wrapper.
+  - O `fd` pertence ao `ParcelFileDescriptor` e não é fechado no C.
+- **ffmpeg (entrada):**
+  - `GetDirectBufferAddress` com checagem de `NULL`.
+  - Capacidade validada.
+  - `JNI_OnLoad` cacheia só `jmethodID`, nenhum `jobject`.
+  - Sem `JNIEnv` compartilhado entre threads.
 
 ---
 
-## 6. Traces Perfetto que valem gravar no Fire TV (`/android-profiler`, não executado)
+## 4. R8 (r8-analyzer)
 
-Gravar com a variante de medição de desempenho (release + R8 + baseline profile, ID separado,
-`app/build.gradle.kts`), nunca com debug.
+> **Sem pontuação (score) de impacto.** O analisador precisa rodar o R8 em release (`analyzeReleaseR8Config`), que foi proibido nesta auditoria. A análise foi feita lendo `app/proguard-rules.pro` e o mapping do build `benchmark` (mesma configuração de release), em `app/build/outputs/mapping/benchmark/mapping.txt`.
+>
+> Configuração:
+> - AGP 9.5.3, então o Path A (`:app:analyzeReleaseR8Config`) está disponível quando você liberar um build de release.
+> - Sem `android.enableR8.fullMode=false` no `gradle.properties` (ok).
 
-- **T1 — Rolagem de fileira com D-pad segurado** (confirma C1, C3): categorias `gfx view input`,
-  callstack sampling da main. Olhar duração de `Choreographer#doFrame`, tempo em layout, quantos
-  frames passam de 16,6 ms.
-- **T2 — Sair do player durante reprodução de TrueHD/DTS e de HEVC no AFTKM** (confirma A2): fatias
-  `ExoPlayerImpl.release`/`MediaCodec.release` na main e estado da thread `ExoPlayer:Playback`.
-- **T3 — Abertura a frio após `am force-stop`** (confirma A1): `bindApplication`, `activityStart`,
-  I/O de disco na main (`disk` / `block`), tempo até o primeiro frame.
-- **T4 — Controles do player abertos por 30 s + seek com D-pad** (confirma C2): contagem de
-  recomposições de `PlaybackScreen` (com `compose` tracing ligado) e frames perdidos na barra.
-- **T5 — Busca digitando rápido** (C3 e debounce já existente): frames da grade e GC durante as trocas
-  de resultado.
+### Baixo (já decidido na auditoria anterior)
+
+**R1. A regra do TDLib é a mais ampla do projeto.** A auditoria anterior (commit `a8f6314`) já revisou esta regra e decidiu mantê-la, porque as classes do `TdApi` são quase só campos e construtores. O item fica aqui apenas para medir com o analisador quando um build de release for liberado.
+- **Onde:** `app/proguard-rules.pro:5` (`-keep class org.drinkless.tdlib.** { *; }`).
+- **Problema:** mantém **3.284 classes** inteiras (o mapping tem 3.284 entradas `org.drinkless.tdlib`), sem encolher nem otimizar métodos. É provavelmente a maior parte do DEX que o R8 não consegue reduzir. O JNI do TDLib precisa dos nomes de classes, campos e construtores, mas não dos métodos Java de `TdApi`.
+- **Correção:** estreitar para `-keep class org.drinkless.tdlib.** { <fields>; <init>(...); native <methods>; }`. Validar no release (login, canais, reprodução) e medir com `analyzeReleaseR8Config`.
+- **Esforço:** M, porque exige teste de ponta a ponta.
+
+### Baixo
+
+**R2. O decoder FFmpeg depende de uma regra implícita.**
+- **Onde:** `proguard-rules.pro:10-13`.
+- **Problema:** o `JNI_OnLoad` usa a assinatura `(Landroidx/media3/decoder/SimpleDecoderOutputBuffer;I)...` em `GetMethodID` e `RegisterNatives` (`ffmpeg_jni.cc:415-440`). Se `SimpleDecoderOutputBuffer` fosse renomeado, o `JNI_OnLoad` falharia e o áudio por software sumiria no release.
+- **Por que não quebra hoje:** o mapping mostra a classe com o nome preservado, pela regra padrão `-keepclasseswithmembernames,includedescriptorclasses ... native <methods>`. O artefato `media3-decoder` 1.11.1 não traz `proguard.txt`.
+- **Correção:** tornar explícito com `-keepnames class androidx.media3.decoder.SimpleDecoderOutputBuffer`, ou adicionar `includedescriptorclasses` à regra do decoder.
+- **Esforço:** P.
+
+### Verificado e ok
+
+- `FfmpegAudioRenderer`: o construtor por reflexão também é coberto pela regra de consumidor do `media3-exoplayer`.
+- `NativeFileIo`: os `native <methods>` estão mantidos.
+- `CastOptionsProvider`: o construtor está mantido; o nome está no manifest.
+- Reflexão no app: só `TdApi.GIT_COMMIT_HASH`, coberta pela R1.
 
 ---
 
-## Top 5 para corrigir primeiro
+## 5. Testes (testing-setup, só análise)
 
-1. **C1** — `onGloballyPositioned` no anel de foco das fileiras (alto, M): maior chance de queda de
-   quadros no Fire TV. Confirmar com T1.
-2. **A1** — tirar `storageJanitor.start()` e `personalizationSync.requestNow()` da main no
-   `Application.onCreate` (médio, P): ganho certo na abertura, mudança pequena.
-3. **J2** — `swr_convert` com contagem em bytes (médio, P): potencial escrita fora do buffer no áudio
-   por software.
-4. **A2** — limite de espera no `ExoPlayer.release()` (médio, P): travas na saída do player com decoder
-   MTK. Confirmar com T2 e a API no Context7 antes.
-5. **Teste da migração do Room no CI** (alta lacuna, M): única proteção contra perda de dados do usuário
-   em mudança de schema.
+**Situação atual:**
+- **Unitários:** 84 arquivos JVM com JUnit4 e `kotlinx-coroutines-test`, usando fakes e DAOs em memória.
+  - Boa cobertura em multipart, políticas de player, sync, backend, índice e lógica pura da home.
+  - O CI roda `testDebugUnitTest` e `lintDebug` (`test.yml`); o release roda `testReleaseUnitTest`.
+- **Instrumentados:** `AppDatabaseMigrationTest`, com v1→6 e banco novo. O CI roda em emulador (`migration.yml`).
+- **Ausentes:** Robolectric, testes de UI em Compose, screenshot, testes com mocks, JaCoCo, e qualquer teste no `:ffmpeg-decoder`.
+
+**Lacunas, por prioridade:**
+
+| # | Prioridade | Lacuna | Proposta |
+|---|---|---|---|
+| T1 | Alta | `:ffmpeg-decoder` sem teste: o bug J1 passou despercebido. | Teste instrumentado que decodifica um pacote TrueHD/EAC3 pequeno com buffer inicial menor que a saída e compara com PCM de referência. |
+| T2 | Alta | `GrowingFileDataSource` e `MultiPartDataSource` (núcleo do streaming) sem teste unitário. | Testes JVM com um `partialFileAccessor` falso: leitura que espera cobertura, timeout de trava, `Range` no meio do arquivo e troca de parte. |
+| T3 | Média | Foco D-pad da Biblioteca sem teste de UI. As regressões corrigidas hoje (volta ao destaque, rolagem, troca de aba) só têm testes da lógica pura (`detailsCloseTarget`, `stableHero`). | Exige adicionar `compose-ui-test` e Robolectric: testes de comportamento com `onNodeWithTag` e teclas do D-pad. |
+| T4 | Média | `TdlibDatabaseKeyStore` (Keystore e chave do banco) sem teste em aparelho. Só o plano de tentativas (`TdlibKeyPlanTest`) é testado. | Teste instrumentado: criar, ler, promover e limpar, mais a chave do Keystore ausente. |
+| T5 | Média | Sem módulo de macrobenchmark nem baseline profile gerado. | Módulo `:baselineprofile` com as jornadas: abertura a frio → Biblioteca, rolagem D-pad, troca de aba e abertura do player. |
+| T6 | Baixa | `LocalStreamServer`: só `parseRange` tem teste. | Teste JVM do HTTP: token errado → 404, `Range` → 206 e `HEAD`. |
+| T7 | Baixa | Sem cobertura medida. | Exige adicionar o plugin JaCoCo, só para os módulos com testes. |
+
+---
+
+## 6. Traces Perfetto a gravar no Fire TV (android-profiler — não executado)
+
+| Trace | Configuração | Confirma |
+|---|---|---|
+| P1. Abertura a frio | `sched`, `freq`, `binder_driver`, atrace `am wm view dalvik`, app `com.ntv2.app.bench`; `am start -W` com o app parado | **A1:** tempo de `dlopen`/`System.loadLibrary` na thread principal, e jank do splash. |
+| P2. Player 4K com controles escondidos, 60 s | atrace `view gfx`, app tracing, frame timeline, sem input | **C1:** recomposição a cada ~500 ms (`Recomposer:recompose` na thread principal) enquanto o vídeo toca. |
+| P3. Player com controles visíveis, 30 s | igual ao P2 | **C2:** quanto custa recompor o overlay no ticker. |
+| P4. Rolagem D-pad na grade (30 setas) | frame timeline, `RenderThread`, app tracing com `androidx.compose.runtime:runtime-tracing` no build bench | **C3:** número de composições por card novo; atribuição dos quadros lentos que sobraram (p99 de 30 ms). |
+| P5. Remux TrueHD/DTS-HD tocando, 60 s | `sched` mais logcat `NtvPlayer`/ffmpeg | **J1:** relaciona os estalos com o caminho de crescimento do buffer de saída. |
+
+---
+
+## Top 5 geral
+
+| # | Achado | Severidade | Esforço |
+|---|---|---|---|
+| 1 | **J1:** áudio sobrescrito quando o buffer de saída do FFmpeg cresce (TrueHD/DTS no Fire TV) | Alto | P |
+| 2 | **A1:** `libtdjni.so` (22 MB) carregada na thread principal na abertura | Alto | P |
+| 3 | **C1:** a tela do player recompõe 2x/s durante todo o filme | Médio | M |
+| 4 | **T1 + T2:** sem testes do decoder FFmpeg nem das fontes de streaming | Alto (teste) | M |
+| 5 | **C3:** composição dupla de cada card cuja capa vem do cache (rolagem D-pad) | Médio (confirmar no trace) | M |

@@ -67,7 +67,8 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
                               jint rawSampleRate, jint rawChannelCount);
 
 struct GrowOutputBufferCallback {
-  uint8_t* operator()(int requiredSize) const;
+  // Devolve o ponto de escrita no buffer novo (base + writtenSize): o Java copia os bytes já escritos.
+  uint8_t* operator()(int requiredSize, int writtenSize) const;
 
   JNIEnv* env;
   jobject thiz;
@@ -167,15 +168,28 @@ jint ffmpegDecode(JNIEnv* env, jobject thiz, jlong context, jobject inputData,
   return ret;
 }
 
-uint8_t* GrowOutputBufferCallback::operator()(int requiredSize) const {
+uint8_t* GrowOutputBufferCallback::operator()(int requiredSize,
+                                              int writtenSize) const {
   jobject newOutputData = env->CallObjectMethod(
       thiz, growOutputBufferMethod, decoderOutputBuffer, requiredSize);
   if (env->ExceptionCheck()) {
+    // Descreve e limpa (como antes): a falha volta ao Java como código de erro do decode.
     LOGE("growOutputBuffer() failed");
     env->ExceptionDescribe();
+    env->ExceptionClear();
     return nullptr;
   }
-  return static_cast<uint8_t*>(env->GetDirectBufferAddress(newOutputData));
+  if (!newOutputData) return nullptr;
+  uint8_t* base =
+      static_cast<uint8_t*>(env->GetDirectBufferAddress(newOutputData));
+  jlong capacity = env->GetDirectBufferCapacity(newOutputData);
+  env->DeleteLocalRef(newOutputData);
+  if (!base || capacity < requiredSize || writtenSize > requiredSize) {
+    LOGE("growOutputBuffer() returned an unusable buffer.");
+    return nullptr;
+  }
+  // Antes devolvia a base: o próximo quadro sobrescrevia os já decodificados.
+  return base + writtenSize;
 }
 
 jint ffmpegGetChannelCount(JNIEnv* env, jobject thiz, jlong context) {
@@ -234,6 +248,7 @@ const AVCodec* getCodecByName(JNIEnv* env, jstring codecName) {
     return NULL;
   }
   const char* codecNameChars = env->GetStringUTFChars(codecName, NULL);
+  if (!codecNameChars) return NULL;
   const AVCodec* codec = avcodec_find_decoder_by_name(codecNameChars);
   env->ReleaseStringUTFChars(codecName, codecNameChars);
   return codec;
@@ -261,6 +276,11 @@ AVCodecContext* createContext(JNIEnv* env, const AVCodec* codec,
       return NULL;
     }
     env->GetByteArrayRegion(extraData, 0, size, (jbyte*)context->extradata);
+    if (env->ExceptionCheck()) {
+      LOGE("Failed to copy extradata.");
+      releaseContext(context);
+      return NULL;
+    }
   }
   if (context->codec_id == AV_CODEC_ID_PCM_MULAW ||
       context->codec_id == AV_CODEC_ID_PCM_ALAW) {
@@ -349,7 +369,7 @@ int decodePacket(AVCodecContext* context, AVPacket* packet,
           "reallocating buffer.",
           outputSize, outSize + bufferOutSize);
       outputSize = outSize + bufferOutSize;
-      outputBuffer = growBuffer(outputSize);
+      outputBuffer = growBuffer(outputSize, outSize);
       if (!outputBuffer) {
         LOGE("Failed to reallocate output buffer.");
         av_frame_free(&frame);
@@ -400,7 +420,7 @@ void releaseContext(AVCodecContext* context) {
   avcodec_free_context(&context);
 }
 
-jint JNI_OnLoad(JavaVM* vm, void* reserved) {
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
   JNIEnv* env;
   if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
     LOGE("JNI_OnLoad: GetEnv failed");

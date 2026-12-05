@@ -252,9 +252,13 @@ fun CoverWithLoading(
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var loaded by remember(cover) { mutableStateOf(false) }
-    var showLoading by remember(cover, style) { mutableStateOf(style.startsImmediately) }
-    var fromMemory by remember(cover) { mutableStateOf(false) }
+    // Cache hit decidido antes de compor: escrever isso no onState recompunha cada card uma 2ª vez.
+    val imageLoader = coil.Coil.imageLoader(androidx.compose.ui.platform.LocalContext.current)
+    val fromMemory = remember(cover, imageLoader) {
+        runCatching { imageLoader.memoryCache?.get(coil.memory.MemoryCache.Key(cover)) != null }.getOrDefault(false)
+    }
+    var loaded by remember(cover) { mutableStateOf(fromMemory) }
+    var showLoading by remember(cover, style) { mutableStateOf(style.startsImmediately && !fromMemory) }
     val coverAlpha by animateFloatAsState(
         targetValue = if (loaded) 1f else 0f,
         animationSpec = tween(if (animationsEnabled && !fromMemory) 320 else 0),
@@ -277,11 +281,6 @@ fun CoverWithLoading(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             onState = { st ->
-                if (st is coil.compose.AsyncImagePainter.State.Success &&
-                    st.result.dataSource == coil.decode.DataSource.MEMORY_CACHE
-                ) {
-                    fromMemory = true
-                }
                 if (st is coil.compose.AsyncImagePainter.State.Success ||
                     st is coil.compose.AsyncImagePainter.State.Error
                 ) {

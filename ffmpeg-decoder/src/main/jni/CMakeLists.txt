@@ -60,3 +60,7 @@ endif()
 # Enable 16 KB ELF alignment.
 target_link_options(ffmpegJNI
                     PRIVATE "-Wl,-z,max-page-size=16384")
+
+# Só o JNI_OnLoad fica exportado (o resto é registrado por RegisterNatives); esconde os símbolos do FFmpeg.
+target_compile_options(ffmpegJNI PRIVATE "-fvisibility=hidden")
+target_link_options(ffmpegJNI PRIVATE "-Wl,--exclude-libs,ALL")

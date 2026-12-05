@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -114,7 +115,18 @@ fun PlaybackScreen(
     animationsEnabled: Boolean = true,
     nativeBlurGlow: Boolean = true
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val fullState = viewModel.uiState.collectAsStateWithLifecycle()
+    // O download muda bytes/velocidade 2x por segundo: a tela toda só recompõe quando muda outra coisa.
+    // Quem mostra os bytes (painel de rede) lê fullState.
+    val state by remember {
+        derivedStateOf {
+            val s = fullState.value
+            s.copy(
+                networkSpeedBytesPerSec = 0L,
+                snapshot = s.snapshot.copy(downloadedBytes = 0L, progressBytes = 0L, stallBytes = 0L, parts = null)
+            )
+        }
+    }
     // No Android < 8 os pixels das capas ficam no heap Java, junto do buffer do ExoPlayer: ao entrar
     // no player, devolve metade do cache de capas (a grade não está visível).
     val trimContext = androidx.compose.ui.platform.LocalContext.current
@@ -712,6 +724,7 @@ fun PlaybackScreen(
         }
 
         if (showNetworkPanel) {
+            val state = fullState.value
             NetworkStatusOverlay(
                 speedBytesPerSec = state.networkSpeedBytesPerSec,
                 downloadedBytes = state.snapshot.downloadedBytes,

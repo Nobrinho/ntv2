@@ -312,7 +312,7 @@ internal fun SeriesDetailsOverlay(
                         contentPadding = PaddingValues(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        itemsIndexed(episodes, key = { _, ep -> ep.mediaId }) { index, ep ->
+                        itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "episode" }) { index, ep ->
                             SeriesEpisodeCard(
                                 episode = ep,
                                 progress = episodeProgress[ep.mediaId] ?: 0f,
@@ -401,7 +401,7 @@ internal fun SeriesDetailsOverlay(
                         }
                     }
                 }
-                items(current?.episodes.orEmpty(), key = { it.mediaId }) { ep ->
+                items(current?.episodes.orEmpty(), key = { it.mediaId }, contentType = { "episode" }) { ep ->
                     SeriesEpisodeCard(
                         episode = ep,
                         progress = episodeProgress[ep.mediaId] ?: 0f,

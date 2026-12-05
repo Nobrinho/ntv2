@@ -222,6 +222,8 @@ internal fun LazyMediaGrid(
     // Grade de alturas mistas: a busca espacial padrão do ↑/↓ às vezes pula de coluna.
     // Aqui ↑/↓ seguem a mesma coluna (lane); se o alvo não está visível, rola um card e tenta de novo.
     fun moveInLane(mediaId: String, down: Boolean): Boolean {
+        // Grade fixa: o foco padrão já anda na coluna; `state` aqui é o do mosaico, que nem está na tela.
+        if (uniform) return false
         val cur = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == mediaId } ?: return false
         fun target() = state.layoutInfo.visibleItemsInfo
             .filter { it.lane == cur.lane && it.key != "load-more" && (it.key as? String)?.startsWith(GRID_BLOCK_PREFIX) != true }

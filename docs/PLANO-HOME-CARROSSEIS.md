@@ -219,6 +219,34 @@ Ressalvas:
 Testes: equivalência de gêneros filme/série, agrupamento por trilha, fallback do destaque, filtro
 Tudo/Filmes/Séries, ordem por recência com filmes e séries misturados, escolha da thumb (bot).
 
+## 8.1 Resultado das etapas 1–4 (05/12)
+
+Feito: etapas 1 a 4 (backend 653a5e9, nbr-studio ef78462, app 46f175f e 002cd0c). Da etapa 4 entrou
+o `homeGrid` com o filtro Tudo/Filmes/Séries; o `homeRows` (trilhas por gênero) fica para a etapa 5,
+que é quem o desenha. Nada foi publicado: deploy do backend e backfill aguardam o OK.
+
+Teste de ponta a ponta no Fire TV (`.bench`): aba Tudo abre por padrão, selo "Série", duração e
+classificação vindas do índice, série abre o overlay, filme abre os Detalhes e reproduz (720p).
+Erros achados e corrigidos (84b290e e o commit seguinte):
+- o foco ao fechar a série, voltar do player ou apertar Início ia para a trilha Recomendados (as
+  funções de foco liam a grade paginada, não a exibida);
+- a paginação por rolagem continuava pedindo páginas do Telegram na aba Tudo.
+
+Desempenho (mesmo roteiro de teclas, Perfetto, 25 s). A base foi remedida nas mesmas condições
+porque o aparelho mudou: o `audioserver` passou a gastar ~6,7 s de CPU nos 25 s (som de clique
+das teclas com a saída de áudio fora de standby), contra 0,5 s na medição da seção anterior.
+
+| Build / grade | Quadros > 16,7 ms | > 33 ms | Média / máx. |
+|---|---|---|---|
+| v0.12.2 (base), Filmes | 8/179 (4,5%) | 2 | 5,6 / 35,9 ms |
+| novo, Tudo (capas frias) | 9/174 (5,2%) | 1 | 6,2 / 37,6 ms |
+| novo, Tudo (capas em cache) | 5/170 (2,9%) | 0 | 4,4 / 27,1 ms |
+| novo, Filmes | 8/175 (4,6%) | 0 | 5,1 / 30,4 ms |
+
+A grade única não piorou a navegação. Os quadros lentos são `draw` esperando a RenderThread
+("flush commands"/`dequeueBuffer`), isto é, GPU, como antes. Para voltar aos 0,4% da medição
+anterior, medir de novo com o aparelho reiniciado.
+
 ## 9. O que foi conferido e o que não foi (05/12)
 
 | Item | Resultado |

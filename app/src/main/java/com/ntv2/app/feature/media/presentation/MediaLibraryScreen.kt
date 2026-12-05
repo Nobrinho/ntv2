@@ -369,7 +369,9 @@ fun MediaLibraryScreen(
 
     // Paginação por ROLAGEM (vale para dedo e controle; na TV o foco também dispara). Sem isto, no
     // celular a próxima página só vinha pelo card "Carregar mais" e a página de cima nunca vinha.
-    LaunchedEffect(gridState, state.items.size, state.hasMore, state.hasPrevious) {
+    LaunchedEffect(gridState, state.items.size, state.hasMore, state.hasPrevious, unified) {
+        // Aba Tudo mostra o índice inteiro: as posições não são da grade paginada (pediria páginas à toa).
+        if (unified) return@LaunchedEffect
         snapshotFlow {
             val visible = gridState.visibleItems
             (visible.firstOrNull()?.index ?: 0) to (visible.lastOrNull()?.index ?: 0)

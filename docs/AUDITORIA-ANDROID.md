@@ -217,7 +217,7 @@ Pré-requisitos ok:
 **Situação atual:**
 - **Unitários:** 84 arquivos JVM com JUnit4 e `kotlinx-coroutines-test`, usando fakes e DAOs em memória.
   - Boa cobertura em multipart, políticas de player, sync, backend, índice e lógica pura da home.
-  - O CI roda `testDebugUnitTest` e `lintDebug` (`test.yml`); o release roda `testReleaseUnitTest`.
+  - O CI roda `testDebugUnitTest` e `lintDebug` (`test.yml`); o release roda `testDebugUnitTest` + `assembleRelease` (no AGP 9 não existe `testReleaseUnitTest`: só o build type testado tem teste unitário).
 - **Instrumentados:** `AppDatabaseMigrationTest`, com v1→6 e banco novo. O CI roda em emulador (`migration.yml`).
 - **Ausentes:** Robolectric, testes de UI em Compose, screenshot, testes com mocks, JaCoCo, e qualquer teste no `:ffmpeg-decoder`.
 

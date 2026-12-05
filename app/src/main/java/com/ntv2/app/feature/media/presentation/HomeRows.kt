@@ -39,7 +39,9 @@ internal object HomeRows {
         val rows = ArrayList<HomeRow>(1 + MAX_GENRE_ROWS)
         // A grade já vem do mais novo ao mais antigo.
         if (pool.size >= MIN_ITEMS) rows += HomeRow("new", "Novo no acervo", pool.take(ROW_SIZE))
-        val keys = pool.map { c -> c.genres.mapTo(HashSet()) { normalize(it) } }
+        // Gênero normalizado uma vez por nome distinto (eram ~10 mil Normalizer+Regex por troca de aba: 2,2 s no Fire TV).
+        val norm = HashMap<String, String>()
+        val keys = pool.map { c -> c.genres.mapTo(HashSet()) { g -> norm.getOrPut(g) { normalize(g) } } }
         for ((title, names) in GENRES) {
             if (rows.size - (if (rows.firstOrNull()?.key == "new") 1 else 0) >= MAX_GENRE_ROWS) break
             val items = pool.indices.asSequence().filter { i -> keys[i].any { it in names } }
@@ -49,8 +51,10 @@ internal object HomeRows {
         return rows
     }
 
+    private val MARKS = Regex("\\p{Mn}+")
+
     internal fun normalize(s: String): String =
-        Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
 }
 
 internal val MediaCardUi.isSeries: Boolean get() = mediaId.startsWith("series_")

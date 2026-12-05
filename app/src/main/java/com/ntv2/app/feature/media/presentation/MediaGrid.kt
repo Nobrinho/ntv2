@@ -40,7 +40,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -140,58 +139,6 @@ internal fun LoadMoreButton(
 // (2 no retrato, ~5 na paisagem) e ~6 na TV (teto). Evita card gigante em telas largas.
 internal const val GRID_TARGET_COL_DP = 107f
 /** Folga em volta do card focado ao rolar para mostrá-lo (zoom de 1,07 + afastamento e traço do anel). */
-private val FOCUS_REVEAL_MARGIN = 20.dp
-
-/**
- * Card focado sempre inteiro na tela (com folga para o zoom e o anel). O "bring into view" do foco
- * aceitava card parcialmente visível: ao voltar dos Detalhes ele ficava cortado ao meio.
- */
-private fun kotlinx.coroutines.CoroutineScope.revealGridItem(state: LazyStaggeredGridState, key: Any, marginPx: Float) {
-    launch {
-        // Espera a rolagem do próprio foco ("bring into view", restauração) assentar; só então mede.
-        withFrameNanos { }
-        var waited = 0
-        while (state.isScrollInProgress && waited < 60) {
-            withFrameNanos { }
-            waited++
-        }
-        val info = state.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return@launch
-        val top = item.offset.y - marginPx
-        val bottom = item.offset.y + item.size.height + marginPx
-        val delta = when {
-            top < info.viewportStartOffset -> top - info.viewportStartOffset
-            bottom > info.viewportEndOffset -> bottom - info.viewportEndOffset
-            else -> 0f
-        }
-        if (delta != 0f) state.animateScrollBy(delta)
-    }
-}
-
-/** [revealGridItem] para a grade de linhas fixas. */
-private fun kotlinx.coroutines.CoroutineScope.revealFixedGridItem(
-    state: androidx.compose.foundation.lazy.grid.LazyGridState, key: Any, marginPx: Float
-) {
-    launch {
-        withFrameNanos { }
-        var waited = 0
-        while (state.isScrollInProgress && waited < 60) {
-            withFrameNanos { }
-            waited++
-        }
-        val info = state.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return@launch
-        val top = item.offset.y - marginPx
-        val bottom = item.offset.y + item.size.height + marginPx
-        val delta = when {
-            top < info.viewportStartOffset -> top - info.viewportStartOffset
-            bottom > info.viewportEndOffset -> bottom - info.viewportEndOffset
-            else -> 0f
-        }
-        if (delta != 0f) state.animateScrollBy(delta)
-    }
-}
-
 /** Item visível da grade, igual nos dois tipos (mosaico e linhas fixas). */
 internal data class GridVisibleItem(val key: Any, val index: Int)
 
@@ -272,7 +219,6 @@ internal fun LazyMediaGrid(
     val state = gridState.staggered
     SideEffect { gridState.uniform = uniform }
     val hasHeader = headerBlocks.isNotEmpty()
-    val revealMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { FOCUS_REVEAL_MARGIN.toPx() }
     // Grade de alturas mistas: a busca espacial padrão do ↑/↓ às vezes pula de coluna.
     // Aqui ↑/↓ seguem a mesma coluna (lane); se o alvo não está visível, rola um card e tenta de novo.
     fun moveInLane(mediaId: String, down: Boolean): Boolean {
@@ -323,7 +269,7 @@ internal fun LazyMediaGrid(
                     .fillMaxWidth()
                     .focusGlideTarget(media.mediaId, glide, radius = CARD_RADIUS, scale = com.ntv2.app.core.ui.BRAND_FOCUS_SCALE)
                     .focusRequester(requester)
-                    .onFocusChanged { if (it.isFocused) { onCardFocused(media.mediaId); if (uniform) scope.revealFixedGridItem(gridState.fixed, media.mediaId, revealMarginPx) else scope.revealGridItem(state, media.mediaId, revealMarginPx) } }
+                    .onFocusChanged { if (it.isFocused) onCardFocused(media.mediaId) }
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {

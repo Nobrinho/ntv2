@@ -904,7 +904,7 @@ fun MediaLibraryScreen(
                     ) { com.ntv2.app.core.ui.ThinkingBar(animate = motionOn) }
                 }
                 if (navRail) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { gridContent(); refreshBar() }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scrollOnlyIfHidden { gridContent() }; refreshBar() }
                 } else {
                     // Celular: atualizar a listagem puxando a tela para baixo. Enquanto atualiza, a thinking
                     // bar substitui o spinner; ao puxar, a seta padrão continua indicando o gesto.
@@ -933,7 +933,7 @@ fun MediaLibraryScreen(
                                 )
                             }
                         }
-                    ) { gridContent(); refreshBar() }
+                    ) { scrollOnlyIfHidden { gridContent() }; refreshBar() }
                 }
             }
         }
@@ -1241,6 +1241,9 @@ fun MediaLibraryScreen(
                     seriesReturnTrack = null
                     when {
                         seriesFromSearch -> searching = true
+                        // Série aberta pelo destaque: o foco volta ao destaque (não há card "hero_" para achar,
+                        // e o fallback rolava a tela até a série lá embaixo na grade).
+                        track?.startsWith("hero_") == true -> focusHero()
                         track != null -> focusTrackCard(track, lastFocusedSeriesId ?: "")
                         // Na grade única o card da série está na grade comum.
                         else -> focusCard(lastFocusedSeriesId)
@@ -1281,3 +1284,16 @@ internal fun durationLabel(durationSeconds: Int): String {
 }
 
 internal fun MediaCardUi.needsLowRamPlaybackWarning(): Boolean = videoHeight >= 1000
+
+/**
+ * Foco só rola a grade e as fileiras quando o item sai da tela (com folga para o zoom e o anel). O
+ * padrão do Compose na TV leva o item focado a 30% da área: brigava com a revelação da grade (a tela
+ * balançava na rolagem rápida) e girava o carrossel ao entrar numa fileira.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun scrollOnlyIfHidden(content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val spec = remember(density) { ScrollOnlyIfHidden(with(density) { 20.dp.toPx() }) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
+}

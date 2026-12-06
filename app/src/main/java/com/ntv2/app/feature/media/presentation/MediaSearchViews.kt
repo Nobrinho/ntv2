@@ -204,9 +204,10 @@ internal fun SearchResultsList(
         state = listState,
         modifier = modifier,
         // Folga para o zoom e o brilho do foco não serem cortados nas bordas.
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        // (zoom de 1,07 + aro: a 1ª linha era cortada em cima com 8 dp).
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         itemsIndexed(visibleSeries, key = { _, s -> "series_${s.tmdbId}" }, contentType = { _, _ -> "series" }) { i, s ->
             TvSearchPoster(

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -352,8 +353,8 @@ internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: 
 }
 
 /**
- * Pôster da grade de resultados da TV (TV 08): capa 2:3 raio 10, anel accent de 2 + brilho no foco,
- * título 11/600 embaixo (até 2 linhas). Sem capa, mostra o título dentro do quadro.
+ * Pôster da grade de resultados da TV: só a capa 2:3, no padrão da grade principal (zoom e aro com
+ * fade na mesma curva, aro desenhado por cima da capa). Sem capa, o título vai dentro do quadro.
  */
 @Composable
 internal fun TvSearchPoster(
@@ -363,59 +364,39 @@ internal fun TvSearchPoster(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    Column(
+    val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
+    Box(
         modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .focusZoom(focus)
+            .clip(RoundedCornerShape(CARD_RADIUS))
+            .clickable(onClick = onClick)
+            .background(BrandColors.SurfaceAlt)
+            .focusRing(focus, CARD_RADIUS, BrandColors.BorderSubtle),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .graphicsLayer { val s = if (focused) com.ntv2.app.core.ui.BRAND_FOCUS_SCALE else 1f; scaleX = s; scaleY = s }
-                .focusGlow(focused, 10.dp)
-                .clip(shape)
-                .background(BrandColors.SurfaceAlt)
-                .border(if (focused) 2.dp else 1.dp, if (focused) BrandColors.Accent else BrandColors.BorderSubtle, shape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (cover != null) {
-                com.ntv2.app.core.ui.CoverWithLoading(
-                    cover = cover,
-                    contentDescription = title,
-                    style = com.ntv2.app.core.ui.CardLoadingStyle.DEFAULT,
-                    animationsEnabled = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-                // Anel por cima da capa (a imagem cobriria a borda do fundo).
-                Box(
-                    Modifier.matchParentSize().border(
-                        if (focused) 2.dp else 1.dp,
-                        if (focused) BrandColors.Accent else BrandColors.BorderSubtle,
-                        shape
-                    )
-                )
-            } else {
-                Text(
-                    title,
-                    color = BrandColors.TextSecondary,
-                    style = NbrType.Caption,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(8.dp)
-                )
-            }
+        if (cover != null) {
+            com.ntv2.app.core.ui.CoverWithLoading(
+                cover = cover,
+                contentDescription = title,
+                style = com.ntv2.app.core.ui.CardLoadingStyle.DEFAULT,
+                animationsEnabled = true,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                title,
+                color = BrandColors.TextSecondary,
+                style = NbrType.Caption,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(8.dp)
+            )
         }
-        Text(
-            title,
-            style = NbrType.Caption.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold),
-            color = if (focused) TEXT_PRIMARY else BrandColors.TextSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

@@ -1115,7 +1115,7 @@ fun MediaLibraryScreen(
             val searchInProgress = state.isSearchPending || state.isSearchLoading
             val filtersActive = state.searchFilters.hasAttribute
             val searchHidden = (state.searchQuery.isBlank() && !filtersActive) || searchInProgress
-            val resultCount = if (searchHidden) 0 else state.searchResults.size
+            val resultCount = if (searchHidden) 0 else state.searchResults.size + state.searchSeries.size
             // Busca de TV (teclado na tela, D-pad) só com o menu lateral; no toque, a busca do celular.
             if (navRail) {
                 TvSearchOverlay(

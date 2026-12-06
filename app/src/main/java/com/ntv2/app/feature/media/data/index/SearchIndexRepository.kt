@@ -506,10 +506,11 @@ class SearchIndexRepository(
         if (idx.channelId != channelId) return@withContext emptyList()
         val tokens = normalizeForIndex(query).split(' ').filter { it.isNotBlank() }
         if (tokens.isEmpty()) return@withContext emptyList()
-        fun hits(fuzzy: Boolean) = idx.series.asSequence()
+        // Ordena por relevância ANTES de cortar: o índice vem em ordem alfabética.
+        fun hits(fuzzy: Boolean) = idx.series
             .filter { s -> matchesTokens(s.searchKey, s.searchWords, tokens, fuzzy) }
+            .rankedForQuery(query, { it.title }, { null }, { it.year })
             .take(limit)
-            .toList()
         hits(false).ifEmpty { hits(true) }
     }
 
@@ -530,7 +531,6 @@ class SearchIndexRepository(
         val tokens = normalizeForIndex(query).split(' ').filter { it.isNotBlank() }
         val wanted = genres.map { normalizeForIndex(it).trim() }
         fun genreOk(keys: Set<String>): Boolean = wanted.isEmpty() || wanted.all { it in keys }
-        fun <T> Sequence<T>.cap() = if (tokens.isEmpty()) this else take(limit)
         val actorKey = actor?.let { normalizeForIndex(it).trim() }
         val actorKeys = if (actorKey != null) idx.movieActorKeys else emptyList()
         fun run(fuzzy: Boolean): Pair<List<IndexMovie>, List<IndexSeries>> {
@@ -541,7 +541,8 @@ class SearchIndexRepository(
                     matchesTokens(m.searchKey, m.searchWords, tokens, fuzzy) && genreOk(m.genreKeys) &&
                         (years.isEmpty() || m.year?.take(4)?.toIntOrNull() in years) &&
                         attrs.matches(m.directorKeys, m.imdbRating, m.rtScore)
-                }.cap().toList()
+                }.toList()
+                .let { l -> if (tokens.isEmpty()) l else l.rankedForQuery(query, { it.title }, { it.originalTitle }, { it.year?.take(4)?.toIntOrNull() }).take(limit) }
             // Séries não trazem elenco no índice: com filtro de ator não entram.
             val series = (if (actorKey != null) emptySequence() else idx.series.asSequence())
                 .filter { sr ->
@@ -549,7 +550,8 @@ class SearchIndexRepository(
                         (years.isEmpty() || sr.year in years) &&
                         attrs.matches(sr.directorKeys, sr.imdbRating, sr.rtScore)
                 }
-                .cap().toList()
+                .toList()
+                .let { l -> if (tokens.isEmpty()) l else l.rankedForQuery(query, { it.title }, { null }, { it.year }).take(limit) }
             return movies to series
         }
         val exact = run(fuzzy = false)
@@ -644,10 +646,10 @@ class SearchIndexRepository(
         if (idx.channelId != channelId) return@withContext emptyList()
         val tokens = normalizeForIndex(query).split(' ').filter { it.isNotBlank() }
         if (tokens.isEmpty()) return@withContext emptyList()
-        fun hits(fuzzy: Boolean) = idx.movies.asSequence()
+        fun hits(fuzzy: Boolean) = idx.movies
             .filter { m -> matchesTokens(m.searchKey, m.searchWords, tokens, fuzzy) }
+            .rankedForQuery(query, { it.title }, { it.originalTitle }, { it.year?.take(4)?.toIntOrNull() })
             .take(limit)
-            .toList()
         hits(false).ifEmpty { hits(true) }
     }
 }
@@ -731,7 +733,7 @@ private fun editDistanceAtMost(a: String, b: String, max: Int): Boolean {
 // Compilados uma vez: criar o Regex a cada chamada travava a thread principal no Fire TV (ANR em
 // filterOptions, que normaliza milhares de gêneros).
 private val COMBINING_MARKS = Regex("\\p{Mn}+")
-private val NON_WORD = Regex("[^a-z0-9]+")
+internal val NON_WORD = Regex("[^a-z0-9]+")
 
 internal fun normalizeForIndex(s: String): String =
     Normalizer.normalize(s, Normalizer.Form.NFD)

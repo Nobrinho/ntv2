@@ -1,5 +1,6 @@
 ﻿package com.ntv2.app.feature.media.presentation.viewmodel
 
+import com.ntv2.app.feature.media.data.index.rankedForQuery
 import com.ntv2.app.feature.media.domain.failureText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -991,8 +992,12 @@ class MediaLibraryViewModel(
     ) {
         // Busca só por filtro devolve o catálogo inteiro: montar/ordenar fora da Main (ANR no Fire TV).
         val (summaries, series, episodeIds) = withContext(computeDispatcher) {
-            val sums = dedupByKey(movies.map { it.toSummary(activeId, title) }).newestFirst()
+            // Com texto: relevância do título (ver SearchRanking). Só filtros: mais novo primeiro.
+            val deduped = dedupByKey(movies.map { it.toSummary(activeId, title) })
+            val sums = if (query.isBlank()) deduped.newestFirst()
+                else deduped.rankedForQuery(query, { it.title }, { it.originalTitle }, { it.year })
             val ser = seriesHits.map { it.toSeriesSummary(activeId, title) }
+                .rankedForQuery(query, { it.title }, { null }, { it.year })
             Triple(sums, ser, ser.flatMap { s -> s.seasons.flatMap { it.episodes.map { e -> e.mediaId } } })
         }
         val saved = withContext(ioDispatcher) {

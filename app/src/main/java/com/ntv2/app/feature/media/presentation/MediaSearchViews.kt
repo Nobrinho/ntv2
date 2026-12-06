@@ -76,6 +76,8 @@ internal fun resultCountLabel(count: Int): String = if (count == 1) "1 resultado
 internal fun TouchSearchResultsGrid(
     query: String,
     searchInProgress: Boolean,
+    /** A última busca deu erro (rede/Telegram): o vazio mostra falha, não "nada encontrado". */
+    searchFailed: Boolean = false,
     results: List<MediaCardUi>,
     hasMore: Boolean,
     loadingMore: Boolean,
@@ -148,7 +150,7 @@ internal fun TouchSearchResultsGrid(
             }
         } else if (totalCovers == 0 && (query.isNotBlank() || filtersActive)) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                SearchEmptyPanel(query = query)
+                SearchEmptyPanel(query = query, failed = searchFailed)
             }
         }
     }
@@ -164,6 +166,8 @@ internal fun TouchSearchResultsGrid(
 internal fun SearchResultsList(
     query: String,
     searchInProgress: Boolean,
+    /** A última busca deu erro (rede/Telegram): o vazio mostra falha, não "nada encontrado". */
+    searchFailed: Boolean = false,
     results: List<MediaCardUi>,
     hasMore: Boolean,
     loadingMore: Boolean,
@@ -234,7 +238,7 @@ internal fun SearchResultsList(
             }
         } else if (totalCovers == 0 && query.isNotBlank()) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                SearchEmptyPanel(query = query, tv = true)
+                SearchEmptyPanel(query = query, tv = true, failed = searchFailed)
             }
         }
     }

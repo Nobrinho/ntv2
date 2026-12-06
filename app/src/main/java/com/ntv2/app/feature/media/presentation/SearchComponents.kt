@@ -314,7 +314,7 @@ internal fun SearchListFooter(loadingMore: Boolean, hasMore: Boolean) {
  * título 22/700 com o termo e dica 14/400 text-2. Sem o "Pedir este título" (função nova).
  */
 @Composable
-internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: Boolean = false) {
+internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: Boolean = false, failed: Boolean = false) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = if (tv) 16.dp else 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,14 +327,22 @@ internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: 
             iconSize = if (tv) 28.dp else 40.dp
         )
         Text(
-            if (query.isNotBlank()) "Nada para “${query.trim()}”" else "Nenhum resultado encontrado",
+            when {
+                failed -> "Não foi possível buscar"
+                query.isNotBlank() -> "Nada para “${query.trim()}”"
+                else -> "Nenhum resultado encontrado"
+            },
             style = if (tv) NbrType.Section else NbrType.PageTitle,
             color = TEXT_PRIMARY,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 342.dp)
         )
         Text(
-            if (query.isNotBlank()) "Confira a grafia ou tente menos palavras." else "Tente tirar algum filtro.",
+            when {
+                failed -> "Verifique a internet e tente de novo."
+                query.isNotBlank() -> "Confira a grafia ou tente menos palavras."
+                else -> "Tente tirar algum filtro."
+            },
             style = if (tv) NbrType.Secondary else NbrType.Body.copy(lineHeight = 20.sp),
             color = BrandColors.TextSecondary,
             textAlign = TextAlign.Center,

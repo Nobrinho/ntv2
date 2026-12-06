@@ -51,6 +51,8 @@ import com.ntv2.app.core.ui.icons.NbrIcons
 internal fun TouchSearchOverlay(
     query: String,
     searchInProgress: Boolean,
+    /** A última busca deu erro (rede/Telegram): o vazio mostra falha, não "nada encontrado". */
+    searchFailed: Boolean = false,
     suggestions: List<MediaCardUi>,
     hasMore: Boolean,
     loadingMore: Boolean,
@@ -153,6 +155,7 @@ internal fun TouchSearchOverlay(
         TouchSearchResultsGrid(
             query = query,
             searchInProgress = searchInProgress,
+            searchFailed = searchFailed,
             results = suggestions,
             hasMore = hasMore,
             loadingMore = loadingMore,

@@ -1139,6 +1139,7 @@ class MediaLibraryViewModel(
                 it.copy(
                     isSearchPending = false,
                     isSearchLoading = true,
+                    isSearchFailed = false,
                     isSearchLoadingMore = false,
                     searchHasMore = false,
                     searchResults = emptyList(),
@@ -1154,10 +1155,14 @@ class MediaLibraryViewModel(
                     com.ntv2.app.feature.media.presentation.state.SearchTypeFilter.SERIES -> com.ntv2.app.feature.media.data.index.CatalogKind.SERIES
                 }
                 val catalog = catalogSearch ?: com.ntv2.app.feature.media.data.index.LocalCatalogSearch(idx)
+                var failed = false
                 val (allMovies, allSeries) = runCatching {
                     catalog.search(activeId, query, filters.genres, filters.years, filters.actor, kind, attrs = filters.attrs)
-                }.getOrDefault(emptyList<com.ntv2.app.feature.media.data.index.IndexMovie>() to
-                    emptyList<com.ntv2.app.feature.media.data.index.IndexSeries>())
+                }.getOrElse {
+                    failed = true
+                    emptyList<com.ntv2.app.feature.media.data.index.IndexMovie>() to
+                        emptyList<com.ntv2.app.feature.media.data.index.IndexSeries>()
+                }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val movies = if (filters.type == com.ntv2.app.feature.media.presentation.state.SearchTypeFilter.SERIES) emptyList() else allMovies
                 val seriesHits = if (filters.type == com.ntv2.app.feature.media.presentation.state.SearchTypeFilter.MOVIES) emptyList() else allSeries
@@ -1165,6 +1170,7 @@ class MediaLibraryViewModel(
                 if (_uiState.value.searchQuery.trim() != query || _uiState.value.searchFilters != filters) return@launch
                 _uiState.update { it.copy(searchActorCount = actorCount) }
                 publishIndexSearch(query, filters, activeId, title, movies, seriesHits)
+                if (failed) _uiState.update { it.copy(isSearchFailed = true) }
                 return@launch
             }
             // Sem índice só há busca por texto (filtros dependem do índice).
@@ -1191,7 +1197,7 @@ class MediaLibraryViewModel(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _uiState.update { current ->
                     if (current.searchQuery.trim() != query) current
-                    else current.copy(isSearchLoading = false, searchResults = emptyList())
+                    else current.copy(isSearchLoading = false, isSearchFailed = true, searchResults = emptyList())
                 }
             }
         }

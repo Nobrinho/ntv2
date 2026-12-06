@@ -67,6 +67,8 @@ internal fun TvSearchOverlay(
     query: String,
     resultCount: Int,
     searchInProgress: Boolean,
+    /** A última busca deu erro (rede/Telegram): o vazio mostra falha, não "nada encontrado". */
+    searchFailed: Boolean = false,
     results: List<MediaCardUi>,
     hasMore: Boolean,
     loadingMore: Boolean,
@@ -463,6 +465,7 @@ internal fun TvSearchOverlay(
             SearchResultsList(
                 query = query,
                 searchInProgress = searchInProgress,
+                searchFailed = searchFailed,
                 results = results,
                 hasMore = hasMore,
                 loadingMore = loadingMore,

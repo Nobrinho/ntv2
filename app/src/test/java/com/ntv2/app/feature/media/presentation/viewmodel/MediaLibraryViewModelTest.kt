@@ -384,6 +384,31 @@ class MediaLibraryViewModelTest {
     }
 
     @Test
+    fun `busca com erro avisa falha e a seguinte limpa o aviso`() = runTest(dispatcher) {
+        var falhar = true
+        val media = FakeMediaRepo().apply {
+            listPages = { channelId, _ -> MediaPage(listOf(item("lib", channelId, 600, 1)), nextCursor = 0L) }
+            searchPages = { channelId, query, _ ->
+                if (falhar) throw java.io.IOException("sem rede")
+                MediaPage(listOf(item("found-$query", channelId, 600, 9)), nextCursor = 0L)
+            }
+        }
+        val vm = buildViewModel(media)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+
+        vm.onAction(MediaLibraryAction.SearchChanged("xyz"))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isSearchFailed)
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+
+        falhar = false
+        vm.onAction(MediaLibraryAction.SearchChanged("abc"))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isSearchFailed)
+    }
+
+    @Test
     fun `atualizar desliga o indicador e mantem a grade sem esqueleto`() = runTest(dispatcher) {
         val media = FakeMediaRepo().apply {
             listPages = { channelId, _ -> MediaPage(listOf(item("a", channelId, 600, 1)), nextCursor = 0L) }

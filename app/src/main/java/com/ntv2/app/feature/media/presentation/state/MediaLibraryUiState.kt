@@ -198,6 +198,8 @@ data class MediaLibraryUiState(
     val openVideoFailureText: String? = null,
     val isSearchPending: Boolean = false,
     val isSearchLoading: Boolean = false,
+    /** A última busca falhou (rede, Telegram ou backend): a tela avisa em vez de mostrar "nada para". */
+    val isSearchFailed: Boolean = false,
     /** Há mais páginas de busca para carregar (paginação infinita). */
     val searchHasMore: Boolean = false,
     /** Carregando a próxima página de resultados da busca. */

@@ -16,6 +16,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Abriu (sozinho ou pelo toque): o aviso "NTV atualizado" não precisa mais ficar.
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(com.ntv2.app.feature.update.installer.AppUpdatedReceiver.NOTIFICATION_ID)
         val appContainer = (application as Ntv2Application).appContainer
         setContent {
             Ntv2App(appContainer = appContainer)

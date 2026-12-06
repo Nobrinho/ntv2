@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 enum class UpdateStage {
     IDLE, CHECKING, UP_TO_DATE, AVAILABLE, WAITING_FOR_DOWNLOAD, DOWNLOADING,
-    VERIFYING, READY_TO_INSTALL, PERMISSION_REQUIRED, SIGNATURE_MISMATCH, UNSUPPORTED, ERROR
+    VERIFYING, READY_TO_INSTALL, PERMISSION_REQUIRED, INSTALLING, SIGNATURE_MISMATCH, UNSUPPORTED, ERROR
 }
 
 data class UpdateUiState(
@@ -56,7 +56,22 @@ class UpdateViewModel(
 
     init {
         check(manual = false)
+        // Resultado da sessão do instalador: recusa ou falha devolvem o modal para "Instalar".
+        viewModelScope.launch {
+            com.ntv2.app.feature.update.installer.InstallEvents.results.collect { result ->
+                if (_state.value.stage != UpdateStage.INSTALLING) return@collect
+                installTimeout?.cancel()
+                _state.update {
+                    it.copy(
+                        stage = UpdateStage.READY_TO_INSTALL,
+                        message = result ?: "A instalação foi cancelada. Selecione Instalar para tentar de novo."
+                    )
+                }
+            }
+        }
     }
+
+    private var installTimeout: Job? = null
 
     fun check(manual: Boolean = true) {
         if (_state.value.stage == UpdateStage.CHECKING) return
@@ -134,6 +149,9 @@ class UpdateViewModel(
 
     fun install() {
         val update = _state.value.update ?: return
+        // Toque repetido no "Instalar" abria uma sessão nova e cancelava a anterior.
+        if (_state.value.stage == UpdateStage.INSTALLING) return
+        _state.update { it.copy(stage = UpdateStage.INSTALLING, message = null) }
         viewModelScope.launch {
             runCatching {
                 val file = downloader.fileFor(update.versionCode)
@@ -143,6 +161,17 @@ class UpdateViewModel(
                 installer.launch(file)
             }
                 .onSuccess { result ->
+                    if (result == InstallLaunchResult.INSTALLER_OPENED) {
+                        // Com sucesso o sistema encerra o app antes disso. Se ainda estamos vivos (tela de
+                        // confirmação ignorada, instalador que não respondeu), destrava o modal.
+                        installTimeout?.cancel()
+                        installTimeout = launch {
+                            delay(INSTALL_TIMEOUT_MS)
+                            if (_state.value.stage == UpdateStage.INSTALLING) _state.update {
+                                it.copy(stage = UpdateStage.READY_TO_INSTALL, message = "A instalação não terminou. Selecione Instalar para tentar de novo.")
+                            }
+                        }
+                    }
                     if (result == InstallLaunchResult.PERMISSION_REQUIRED) {
                         _state.update {
                             it.copy(
@@ -182,6 +211,12 @@ class UpdateViewModel(
                 }
                 .onFailure { error -> fail(error.message ?: "Não foi possível preparar a troca do aplicativo") }
         }
+    }
+
+    /** "Tentar de novo" do modal de erro: verifica de novo e reabre o fluxo do início. */
+    fun retry() {
+        _state.value = UpdateUiState()
+        check(manual = true)
     }
 
     fun clearTransientMessage() {
@@ -251,6 +286,7 @@ class UpdateViewModel(
     companion object {
         private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1_000L
         private const val DOWNLOAD_POLL_MS = 1_000L
+        private const val INSTALL_TIMEOUT_MS = 25_000L
     }
 }
 

@@ -280,7 +280,7 @@ fun SettingsScreen(
                         UpdateStage.READY_TO_INSTALL, UpdateStage.PERMISSION_REQUIRED -> onInstallUpdate()
                         UpdateStage.DOWNLOADING, UpdateStage.WAITING_FOR_DOWNLOAD -> onCancelUpdateDownload()
                         UpdateStage.SIGNATURE_MISMATCH -> onReplaceInstalledApp()
-                        UpdateStage.VERIFYING, UpdateStage.CHECKING -> Unit
+                        UpdateStage.VERIFYING, UpdateStage.CHECKING, UpdateStage.INSTALLING -> Unit
                         else -> onCheckForUpdates()
                     }
                 },
@@ -478,6 +478,7 @@ private fun updateSubtitle(state: UpdateUiState): String = when (state.stage) {
         if (percent != null) "Baixando $percent% · selecione para cancelar" else "Baixando atualização…"
     }
     UpdateStage.VERIFYING -> "Verificando segurança do APK…"
+    UpdateStage.INSTALLING -> "Instalando…"
     UpdateStage.READY_TO_INSTALL -> "Versão ${state.update?.versionName.orEmpty()} pronta para instalar"
     UpdateStage.PERMISSION_REQUIRED -> "Permita esta fonte e selecione para instalar"
     UpdateStage.SIGNATURE_MISMATCH, UpdateStage.UNSUPPORTED, UpdateStage.ERROR -> state.message ?: "Não foi possível verificar"

@@ -47,6 +47,15 @@
             android:name=".feature.update.installer.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- Depois de se atualizar, o app tenta abrir de novo (ou avisa por notificação). -->
+        <receiver
+            android:name=".feature.update.installer.AppUpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.ntv2.app.core.cast.CastOptionsProvider" />

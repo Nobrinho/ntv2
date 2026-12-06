@@ -183,7 +183,7 @@ fun ConfirmDialog(
 
 /** Botão do diálogo como no protótipo: pílula de 52 dp (44 na TV); confirmar cheio, cancelar neutro. */
 @Composable
-private fun DialogButton(
+internal fun DialogButton(
     label: String,
     icon: ImageVector,
     primary: Boolean,

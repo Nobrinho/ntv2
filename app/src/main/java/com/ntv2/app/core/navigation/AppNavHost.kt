@@ -590,9 +590,8 @@ fun AppNavHost(
         currentRoute != RoutePath.PLAYBACK_PLACEHOLDER &&
         (updateState.mandatory || dismissedUpdatePromptVersion != updateState.update?.versionCode)
     // Diálogo global aberto: os perfis soltam a trava de foco para o diálogo poder pegá-lo.
-    val globalDialogOpen = showExitDialog || (canShowUpdatePrompt && updateState.stage in setOf(
-        UpdateStage.AVAILABLE, UpdateStage.READY_TO_INSTALL, UpdateStage.PERMISSION_REQUIRED
-    ))
+    val globalDialogOpen = showExitDialog ||
+        (canShowUpdatePrompt && com.ntv2.app.feature.update.presentation.updateDialogVisible(updateState))
     // A pilha também dentro dos perfis: telas internas (ex.: o teclado do PIN) registram o próprio item inicial.
     androidx.compose.runtime.CompositionLocalProvider(com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack) {
     com.ntv2.app.feature.profiles.presentation.ProfilesHost(
@@ -666,55 +665,26 @@ fun AppNavHost(
         )
     }
 
-    if (canShowUpdatePrompt && updateState.stage == UpdateStage.AVAILABLE) {
-        val update = updateState.update
-        val notes = update?.notes?.take(4)?.joinToString("\n") { "• $it" }.orEmpty()
-        ConfirmDialog(
-            title = if (updateState.mandatory) "Atualização necessária" else "Nova versão disponível",
-            message = buildString {
-                append("NTV ${update?.versionName.orEmpty()}")
-                if (notes.isNotBlank()) append("\n\n").append(notes)
-            },
-            icon = NbrIcons.Download,
-            confirmLabel = "Baixar atualização",
-            confirmIcon = NbrIcons.Download,
-            // Obrigatória: não há como recusar, então sem o 2º botão (antes repetia o título e não fazia nada).
-            cancelLabel = if (updateState.mandatory) null else "Agora não",
-            cancelIcon = if (updateState.mandatory) null else NbrIcons.X,
-            onConfirm = {
-                dismissedUpdatePromptVersion = null
-                updateViewModel.startDownload()
-            },
-            onDismiss = {
-                if (!updateState.mandatory) {
-                    dismissedUpdatePromptVersion = update?.versionCode
-                    updateViewModel.ignoreCurrentVersion()
-                }
-            }
-        )
-    }
-
-    if (canShowUpdatePrompt &&
-        (updateState.stage == UpdateStage.READY_TO_INSTALL ||
-            updateState.stage == UpdateStage.PERMISSION_REQUIRED)
-    ) {
-        ConfirmDialog(
-            title = "Atualização pronta",
-            message = updateState.message
-                ?: "O download foi validado. O Android pedirá a confirmação da instalação.",
-            icon = NbrIcons.Download,
-            confirmLabel = "Instalar",
-            confirmIcon = NbrIcons.Download,
-            cancelLabel = "Depois",
-            cancelIcon = NbrIcons.X,
-            onConfirm = updateViewModel::install,
-            onDismiss = {
-                if (!updateState.mandatory) {
-                    dismissedUpdatePromptVersion = updateState.update?.versionCode
-                }
-            }
-        )
-    }
+    // Fluxo de atualização inteiro num modal só (oferta, download com progresso, instalação, erro).
+    com.ntv2.app.feature.update.presentation.UpdateFlowDialog(
+        state = updateState,
+        visible = canShowUpdatePrompt,
+        onDownload = {
+            dismissedUpdatePromptVersion = null
+            updateViewModel.startDownload()
+        },
+        // Ao fechar o modal o foco volta à tela (na TV o 1º clique não se perde).
+        onLater = {
+            dismissedUpdatePromptVersion = updateState.update?.versionCode
+            updateViewModel.ignoreCurrentVersion()
+            focusRestoreSignal++
+        },
+        onCancelDownload = updateViewModel::cancelDownload,
+        onInstall = updateViewModel::install,
+        onInstallLater = { dismissedUpdatePromptVersion = updateState.update?.versionCode; focusRestoreSignal++ },
+        onRetry = updateViewModel::retry,
+        onCloseError = { updateViewModel.clearTransientMessage(); focusRestoreSignal++ }
+    )
 
     // Overlay de saída: cobre tudo com feedback enquanto o logout é processado.
     if (loggingOut) {

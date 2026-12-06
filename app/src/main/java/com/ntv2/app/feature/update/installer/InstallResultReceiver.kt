@@ -19,7 +19,8 @@ class InstallResultReceiver : BroadcastReceiver() {
                     .onFailure { fallback(context, intent, status) }
             }
             // Sucesso: o processo é substituído pela versão nova. Cancelado: o usuário recusou.
-            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
+            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_FAILURE_ABORTED -> InstallEvents.results.tryEmit(null)
             else -> fallback(context, intent, status)
         }
     }
@@ -30,9 +31,13 @@ class InstallResultReceiver : BroadcastReceiver() {
             "Instalação por sessão falhou (status $status): " +
                 intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         )
-        val file = intent.getStringExtra(EXTRA_APK_PATH)?.let(::File)?.takeIf { it.isFile } ?: return
+        val file = intent.getStringExtra(EXTRA_APK_PATH)?.let(::File)?.takeIf { it.isFile }
+            ?: return run { InstallEvents.results.tryEmit("Não foi possível instalar a atualização. Tente de novo.") }
         runCatching { AppUpdateInstaller.openSystemInstaller(context, file) }
-            .onFailure { Log.w(TAG, "Instalador do sistema indisponível", it) }
+            .onFailure {
+                Log.w(TAG, "Instalador do sistema indisponível", it)
+                InstallEvents.results.tryEmit("Este aparelho não abriu o instalador. Tente de novo.")
+            }
     }
 
     @Suppress("DEPRECATION")
@@ -44,4 +49,9 @@ class InstallResultReceiver : BroadcastReceiver() {
         private const val TAG = "InstallResultReceiver"
         const val EXTRA_APK_PATH = "com.ntv2.app.extra.APK_PATH"
     }
+}
+
+/** Resultado da instalação para o modal: null = cancelada pelo usuário; texto = falha. */
+object InstallEvents {
+    val results = kotlinx.coroutines.flow.MutableSharedFlow<String?>(extraBufferCapacity = 4)
 }

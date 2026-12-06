@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import com.ntv2.app.feature.media.presentation.focusRing
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -109,6 +111,10 @@ fun ProfilesHost(
     store: ProfileStore,
     screen: ProfileScreen?,
     modifier: Modifier = Modifier,
+    /** Voltar no "Quem está assistindo?": pede o "Fechar o app?" (não há tela atrás para voltar). */
+    onExitRequest: () -> Unit = {},
+    /** false com um diálogo global por cima: sem a trava, o diálogo consegue pegar o foco. */
+    trapFocus: Boolean = true,
     onNavigate: (ProfileScreen?) -> Unit
 ) {
     if (screen == null) return
@@ -116,7 +122,12 @@ fun ProfilesHost(
     val activeId by store.activeId.collectAsStateWithLifecycle()
     val tv = rememberAdaptiveLayoutInfo().useTvLayout
 
+    // Aberto pelo "Quem está assistindo?", o fluxo só fecha escolhendo um perfil (e passando pelo PIN):
+    // Gerenciar/Novo perfil e Voltar devolvem ao seletor em vez de cair no perfil ativo anterior.
+    val pickGate = remember { booleanArrayOf(false) }
+    if (screen == ProfileScreen.Picker) pickGate[0] = true
     fun activate(id: String) { store.setActive(id); onNavigate(null) }
+    fun close() = onNavigate(if (pickGate[0]) ProfileScreen.Picker else null)
 
     /** Regras de PIN ao trocar de perfil (sair do infantil e entrar em perfil protegido). */
     fun requestSwitch(target: Profile, fromPicker: Boolean) {
@@ -132,8 +143,8 @@ fun ProfilesHost(
 
     fun back() {
         when (screen) {
-            ProfileScreen.Picker -> Unit // escolha obrigatória na abertura
-            ProfileScreen.Manage, ProfileScreen.Switcher -> onNavigate(null)
+            ProfileScreen.Picker -> onExitRequest() // escolha obrigatória: Voltar só sai do app
+            ProfileScreen.Manage, ProfileScreen.Switcher -> close()
             is ProfileScreen.Edit -> onNavigate(ProfileScreen.Manage)
             is ProfileScreen.Avatar -> onNavigate(ProfileScreen.Edit(screen.draft, screen.isNew))
             is ProfileScreen.PinCreate -> onNavigate(ProfileScreen.Edit(screen.draft, screen.isNew))
@@ -180,7 +191,8 @@ fun ProfilesHost(
             .background(BrandColors.Background)
             // Antes do clickable: o focusRequester do chamador precisa cair no grupo (que entrega o
             // foco ao 1º item), não no focável desativado do clickable.
-            .trapFocus() // o D-pad não escapa para a tela escondida por baixo
+            // O D-pad não escapa para a tela escondida por baixo (e ela não rouba o foco ao carregar).
+            .then(if (trapFocus) Modifier.trapFocus() else Modifier)
             .clickable(enabled = false) {} // bloqueia toques no app por baixo
     ) {
         AnimatedContent(
@@ -213,7 +225,7 @@ fun ProfilesHost(
                             "Até ${ProfileRules.MAX_PROFILES} perfis por conta · ${profiles.size} em uso",
                             style = NbrType.Caption, color = BrandColors.TextMuted
                         )
-                        ProfileButton("Concluído", onClick = { onNavigate(null) }, modifier = Modifier.widthIn(max = 360.dp))
+                        ProfileButton("Concluído", onClick = { close() }, modifier = Modifier.widthIn(max = 360.dp))
                     }
                 )
                 is ProfileScreen.Edit -> EditProfile(
@@ -357,8 +369,9 @@ private fun ProfileCell(p: Profile, size: androidx.compose.ui.unit.Dp, editing: 
         androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Fast, easing = com.ntv2.app.core.ui.Motion.EaseOut),
         label = "pressAvatar"
     )
-    // Anel de foco: mesma forma do avatar, afastado 4 dp (raio externo = interno + folga, concêntrico).
-    val ringShape = remember(size) { com.ntv2.app.core.ui.SquircleShape((size.value * 0.28f + 4f) / (size.value + 8f)) }
+    // Igual à grade: zoom e aro com fade na mesma curva (o aro sai de um card enquanto entra no outro).
+    // O aro é desenhado dentro da folga de 4 dp, sem o border+scale que cortava embaixo e à direita.
+    val focus = com.ntv2.app.feature.media.presentation.rememberFocusFraction(focused, motion)
     Column(
         modifier
             .width(size + 24.dp)
@@ -369,9 +382,12 @@ private fun ProfileCell(p: Profile, size: androidx.compose.ui.unit.Dp, editing: 
     ) {
         Box(
             Modifier
-                .scale((if (focused) 1.06f else 1f) * pressScale)
                 .offset { androidx.compose.ui.unit.IntOffset(0, if (pressed && motion) 1.dp.roundToPx() else 0) }
-                .border(if (focused) 3.dp else 0.dp, if (focused) BrandColors.Accent else Color.Transparent, ringShape)
+                .graphicsLayer {
+                    val sc = (1f + (com.ntv2.app.core.ui.BRAND_FOCUS_SCALE - 1f) * focus.value) * pressScale
+                    scaleX = sc; scaleY = sc
+                }
+                .focusRing(focus, size * 0.28f + 4.dp, Color.Transparent)
                 .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {

@@ -80,13 +80,24 @@ fun ConfirmDialog(
     val hasCancel = cancelLabel != null && cancelIcon != null
     val cancelFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { (if (hasCancel) cancelFocus else confirmFocus).requestFocus() } }
+    // Modal: enquanto aberto, recupera o foco se a tela de baixo o tomar (ex.: o diálogo de atualização
+    // abre junto com o seletor de perfis/home, que pedem foco ao carregar e o deixavam sem foco).
+    val inside = remember { booleanArrayOf(false) }
+    // Só nos primeiros ~3 s (quando a tela de baixo ainda carrega e pede foco): sem limite, dois
+    // diálogos abertos juntos (sair + atualização) disputariam o foco para sempre.
+    LaunchedEffect(Unit) {
+        repeat(20) {
+            if (!inside[0]) runCatching { (if (hasCancel) cancelFocus else confirmFocus).requestFocus() }
+            kotlinx.coroutines.delay(150)
+        }
+    }
 
     val tv = rememberAdaptiveLayoutInfo().useTvLayout
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xC7000000))
+            .onFocusChanged { inside[0] = it.hasFocus }
             .onPreviewKeyEvent { e ->
                 when {
                     e.type == KeyEventType.KeyUp && (e.key == Key.Back || e.key == Key.Escape) -> {

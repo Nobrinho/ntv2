@@ -164,6 +164,9 @@ internal fun HomeHeroTv(
     }
     val shape = RoundedCornerShape(12.dp)
     var longPress by remember { mutableStateOf(false) }
+    // OK apertado AQUI: o OK que escolhe o perfil (ou fecha um overlay) é solto já com o foco no destaque
+    // e, sem isto, o "soltar" dava play sozinho.
+    val okDown = remember { booleanArrayOf(false) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -182,7 +185,7 @@ internal fun HomeHeroTv(
                     ) { _, d -> drag += d }
                 }.clickable { lastTouch = SystemClock.uptimeMillis(); onDetails(item) } else Modifier
                     .focusRequester(focusRequester)
-                    .onFocusChanged { focused = it.isFocused; onFocused(it.isFocused) }
+                    .onFocusChanged { focused = it.isFocused; if (!it.isFocused) okDown[0] = false; onFocused(it.isFocused) }
                     .onPreviewKeyEvent { e ->
                         when (e.key) {
                             Key.DirectionLeft -> if (e.type == KeyEventType.KeyDown && index > 0) { index--; true } else false
@@ -192,11 +195,12 @@ internal fun HomeHeroTv(
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                 if (e.type == KeyEventType.KeyDown) {
-                                    if (e.nativeKeyEvent.repeatCount == 0) longPress = false
-                                    else if (!longPress) { longPress = true; onDetails(items[index]) }
+                                    if (e.nativeKeyEvent.repeatCount == 0) { longPress = false; okDown[0] = true }
+                                    else if (okDown[0] && !longPress) { longPress = true; onDetails(items[index]) }
                                 } else if (e.type == KeyEventType.KeyUp) {
-                                    if (!longPress) onPlay(items[index])
+                                    if (okDown[0] && !longPress) onPlay(items[index])
                                     longPress = false
+                                    okDown[0] = false
                                 }
                                 true
                             }

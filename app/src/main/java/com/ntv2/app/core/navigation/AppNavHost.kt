@@ -585,6 +585,14 @@ fun AppNavHost(
 
    }
 
+    val canShowUpdatePrompt = !showSplash && !showOnboarding &&
+        currentRoute != RoutePath.LOGIN &&
+        currentRoute != RoutePath.PLAYBACK_PLACEHOLDER &&
+        (updateState.mandatory || dismissedUpdatePromptVersion != updateState.update?.versionCode)
+    // Diálogo global aberto: os perfis soltam a trava de foco para o diálogo poder pegá-lo.
+    val globalDialogOpen = showExitDialog || (canShowUpdatePrompt && updateState.stage in setOf(
+        UpdateStage.AVAILABLE, UpdateStage.READY_TO_INSTALL, UpdateStage.PERMISSION_REQUIRED
+    ))
     // A pilha também dentro dos perfis: telas internas (ex.: o teclado do PIN) registram o próprio item inicial.
     androidx.compose.runtime.CompositionLocalProvider(com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack) {
     com.ntv2.app.feature.profiles.presentation.ProfilesHost(
@@ -594,6 +602,8 @@ fun AppNavHost(
             .initialKeyFocus(profileFocus, initialFocusStack)
             .focusRequester(profileFocus)
             .onFocusChanged { profileHasFocus = it.hasFocus },
+        onExitRequest = { showExitDialog = true },
+        trapFocus = !globalDialogOpen,
         onNavigate = { next ->
             profileScreen = next
             if (next == null) focusRestoreSignal++
@@ -656,10 +666,6 @@ fun AppNavHost(
         )
     }
 
-    val canShowUpdatePrompt = !showSplash && !showOnboarding &&
-        currentRoute != RoutePath.LOGIN &&
-        currentRoute != RoutePath.PLAYBACK_PLACEHOLDER &&
-        (updateState.mandatory || dismissedUpdatePromptVersion != updateState.update?.versionCode)
     if (canShowUpdatePrompt && updateState.stage == UpdateStage.AVAILABLE) {
         val update = updateState.update
         val notes = update?.notes?.take(4)?.joinToString("\n") { "• $it" }.orEmpty()

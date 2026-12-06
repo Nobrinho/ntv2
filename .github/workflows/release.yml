@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+  # Manual: em "Use workflow from" escolha a TAG (ex.: v0.12.8), não a main; numa branch a checagem da versão recusa.
+  workflow_dispatch:
 
 permissions:
   actions: read

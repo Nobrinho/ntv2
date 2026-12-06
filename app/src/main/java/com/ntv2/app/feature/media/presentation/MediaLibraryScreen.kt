@@ -165,12 +165,12 @@ fun MediaLibraryScreen(
     val firstEntry = remember { booleanArrayOf(true) }
     // Foco estava no rail (e não num card)? Usado ao cancelar o "Fechar o aplicativo?".
     val focusInRail = remember { booleanArrayOf(false) }
-    val railChannelsFocus = remember { FocusRequester() }
+    val headerChannelFocus = remember { FocusRequester() }
     val railSettingsFocus = remember { FocusRequester() }
     // Saiu pelo botão "Config" do rail: ao voltar, o foco retorna a ele (e não ao último card).
     var returnToSettingsButton by rememberSaveable { mutableStateOf(false) }
-    // "Escolher canal" aberto pelo rail: ao fechar com Voltar, o foco volta ao botão Canais.
-    var pickerFromRail by remember { mutableStateOf(false) }
+    // "Escolher canal" aberto pelo chip do topo: ao fechar com Voltar, o foco volta ao chip.
+    var pickerFromHeader by remember { mutableStateOf(false) }
     val restoreSignal = LocalFocusRestoreSignal.current
     // Destaque da home (TV): foco inicial nele uma vez, e o Voltar abaixo dele rola ao topo e o foca.
     val heroFocus = remember { FocusRequester() }
@@ -557,7 +557,6 @@ fun MediaLibraryScreen(
                 ) {
                     NavRail(
                         firstItemFocus = initialActionsFocus,
-                        channelsFocus = railChannelsFocus,
                         settingsFocus = railSettingsFocus,
                         searchActive = false,
                         homeActive = true,
@@ -574,7 +573,6 @@ fun MediaLibraryScreen(
                         },
                         onSearch = { searching = true },
                         onClearFilter = { viewModel.onAction(MediaLibraryAction.SearchChanged("")) },
-                        onChannels = { pickerFromRail = true; channelPicker = true },
                         onRefresh = { viewModel.onAction(MediaLibraryAction.Refresh) },
                         onSettings = { returnToSettingsButton = true; onOpenSettings() },
                         onMyList = { showHistory = true }
@@ -598,24 +596,20 @@ fun MediaLibraryScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 14.dp else PHONE_GRID_GAP)
             ) {
-                // Título "Biblioteca" + pílula do canal atual (o nome do canal antes era o título).
+                // Topo: filtros (Tudo/Filmes/Séries, só com séries no índice) à esquerda; canal e perfil à direita.
                 LibraryHeader(
                     channelName = state.activeChannelName,
-                    useTvLayout = useTvLayout,
-                    onChannelClick = if (navRail) null else ({ channelPicker = true })
-                )
-
-                // Seletor Filmes/Séries: só aparece quando o canal tem séries no índice.
-                if (state.series.isNotEmpty()) {
-                    // À esquerda, junto do título (como a Netflix), alinhado com o início da grade.
-                    Box(modifier = Modifier.fillMaxWidth().padding(start = if (useTvLayout) 10.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
-                        LibraryTabSelector(
+                    channelFocus = headerChannelFocus,
+                    onChannelClick = { pickerFromHeader = true; channelPicker = true },
+                    modifier = Modifier.padding(start = if (useTvLayout) 10.dp else 0.dp),
+                    filters = {
+                        if (state.series.isNotEmpty()) LibraryTabSelector(
                             selected = state.libraryTab,
                             showAll = state.catalogChannel && state.homeGrid.isNotEmpty(),
                             onSelect = { viewModel.onAction(MediaLibraryAction.SelectTab(it)) }
                         )
                     }
-                }
+                )
 
                 val openDetails: (MediaCardUi) -> Unit = { media ->
                     viewModel.onAction(MediaLibraryAction.VideoFocused(media.mediaId))
@@ -1084,7 +1078,7 @@ fun MediaLibraryScreen(
                 onSelect = { id ->
                     viewModel.onAction(MediaLibraryAction.SelectActiveChannel(id))
                     channelPicker = false
-                    pickerFromRail = false
+                    pickerFromHeader = false
                     // A grade vai recarregar: foco estável na barra de ações.
                     scope.launch {
                         withFrameNanos { }
@@ -1094,12 +1088,12 @@ fun MediaLibraryScreen(
                 },
                 onDismiss = {
                     channelPicker = false
-                    if (pickerFromRail) {
-                        pickerFromRail = false
+                    if (pickerFromHeader) {
+                        pickerFromHeader = false
                         scope.launch {
                             withFrameNanos { }
                             withFrameNanos { }
-                            if (runCatching { railChannelsFocus.requestFocus() }.isFailure) {
+                            if (runCatching { headerChannelFocus.requestFocus() }.isFailure) {
                                 focusCard(lastFocusedCard[0])
                             }
                         }

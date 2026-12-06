@@ -17,6 +17,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,58 +48,63 @@ import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
 
 /**
- * Topo da Biblioteca do protótipo (10 Biblioteca): título "Biblioteca" e, à direita, a pílula do canal
- * atual com seta. No celular a pílula abre o seletor de canal; na TV é só indicativa (o Canais fica no rail).
+ * Topo da Biblioteca: filtros (Tudo/Filmes/Séries) à esquerda; pílula do canal (abre o seletor) e
+ * avatar do perfil (abre a troca) à direita. Os dois recebem foco no controle remoto, como os chips.
  */
 @Composable
 internal fun LibraryHeader(
     channelName: String,
-    useTvLayout: Boolean,
-    onChannelClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    channelFocus: androidx.compose.ui.focus.FocusRequester,
+    onChannelClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filters: @Composable () -> Unit
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            "Biblioteca",
-            style = if (useTvLayout) NbrType.PageTitle else NbrType.ScreenTitle,
-            color = TEXT_PRIMARY,
-            maxLines = 1,
-            modifier = Modifier.weight(1f)
-        )
+        Box(Modifier.weight(1f)) { filters() }
         if (channelName.isNotBlank()) {
-            ChannelPill(channelName, onClick = onChannelClick)
+            ChannelPill(channelName, Modifier.focusRequester(channelFocus), onClick = onChannelClick)
         }
         // Perfil atual (protótipo 45/66): avatar 36 dp que abre a troca de perfil; no infantil, selo violeta.
         val profiles = com.ntv2.app.core.profiles.LocalProfileActions.current
         profiles.current?.let { profile ->
             if (profile.kids) com.ntv2.app.feature.profiles.presentation.KidsBadge()
-            com.ntv2.app.feature.profiles.presentation.ProfileAvatar(
-                profile = profile,
-                size = 36.dp,
-                // Tocável sempre que há toque (celular e tablet deitado); na TV a troca é pelo menu.
-                modifier = if (com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo().useNavRail) Modifier
-                    else Modifier.clip(BrandShapes.Sm).clickable(onClick = profiles.openSwitcher)
-            )
+            var focused by remember { mutableStateOf(false) }
+            val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
+            Box(
+                Modifier
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusZoom(focus)
+                    .clip(BrandShapes.Sm)
+                    .clickable(onClick = profiles.openSwitcher)
+                    .focusRing(focus, 10.dp, Color.Transparent)
+                    .padding(3.dp)
+            ) {
+                com.ntv2.app.feature.profiles.presentation.ProfileAvatar(profile = profile, size = 34.dp)
+            }
         }
     }
 }
 
-/** Pílula "Canal atual": 36 dp, fundo translúcido, borda sutil, nome 13 semibold + seta. */
+/** Pílula "Canal atual": 36 dp, fundo translúcido, borda sutil, nome 13 semibold + seta. Foco igual aos chips. */
 @Composable
-private fun ChannelPill(name: String, onClick: (() -> Unit)?) {
+private fun ChannelPill(name: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = BrandShapes.Pill
+    var focused by remember { mutableStateOf(false) }
+    val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusZoom(focus)
             .widthIn(max = 180.dp)
             .height(36.dp)
             .clip(shape)
+            .clickable(onClick = onClick)
             .background(BrandColors.Fill)
-            .border(1.dp, BrandColors.BorderSubtle, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .focusRing(focus, 18.dp, BrandColors.BorderSubtle)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically

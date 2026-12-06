@@ -179,11 +179,10 @@ fun RailButton(
     }
 }
 
-/** Rail de navegação (Início/Busca/Minha lista/Canais/Config, como no protótipo, + Limpar/Atualizar do app). */
+/** Rail de navegação (Início/Busca/Minha lista/Config, como no protótipo, + Limpar/Atualizar do app). */
 @Composable
 fun NavRail(
     firstItemFocus: FocusRequester? = null,
-    channelsFocus: FocusRequester? = null,
     settingsFocus: FocusRequester? = null,
     searchActive: Boolean = false,
     settingsActive: Boolean = false,
@@ -193,7 +192,6 @@ fun NavRail(
     onHome: () -> Unit = {},
     onSearch: () -> Unit,
     onClearFilter: () -> Unit = {},
-    onChannels: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
     // "Minha lista" (com o Histórico em outra aba): só aparece quando a tela fornece a ação (Biblioteca).
@@ -225,16 +223,10 @@ fun NavRail(
         if (showClearFilter) {
             RailButton(NbrIcons.FunnelX, "Limpar", onClick = onClearFilter)
         }
-        // Ordem do protótipo: Início, Busca, Minha lista, Canais, Config (Atualizar é do app).
+        // Início, Busca, Minha lista, Config (canais: chip do topo da Biblioteca) (Atualizar é do app).
         if (onMyList != null) {
             RailButton(NbrIcons.Heart, "Minha lista", onClick = onMyList)
         }
-        RailButton(
-            NbrIcons.Library,
-            "Canais",
-            modifier = if (channelsFocus != null) Modifier.focusRequester(channelsFocus) else Modifier,
-            onClick = onChannels
-        )
         RailButton(NbrIcons.RefreshCw, "Atualizar", onClick = onRefresh)
         RailButton(
             NbrIcons.Settings,

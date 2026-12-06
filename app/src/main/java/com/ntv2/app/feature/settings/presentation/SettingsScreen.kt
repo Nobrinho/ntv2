@@ -307,13 +307,12 @@ fun SettingsScreen(
         }
 
         Row(modifier = Modifier.fillMaxSize()) {
-            // Rail (Busca/Canais/Atualizar voltam à Biblioteca; Config = atual).
+            // Rail (Busca/Atualizar voltam à Biblioteca; Config = atual).
             if (navRail) {
                 NavRail(
                     settingsActive = true,
                     onHome = onOpenLibrary,
                     onSearch = onSearch,
-                    onChannels = onOpenListedChannels,
                     onRefresh = onRefresh,
                     onSettings = {}
                 )

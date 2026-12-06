@@ -425,8 +425,9 @@ internal fun SeriesMetaLine(series: SeriesSummary, tv: Boolean, onFilterClick: (
     }
 }
 
+/** Pílula clicável de ano/gênero; também usada nos detalhes de filme ([DetailMetaLine]). */
 @Composable
-private fun MetaLink(label: String, style: androidx.compose.ui.text.TextStyle, tv: Boolean, onClick: () -> Unit) {
+internal fun MetaLink(label: String, style: androidx.compose.ui.text.TextStyle, tv: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val gliding = glideActive()
     val pill = com.ntv2.app.core.ui.BrandShapes.Pill

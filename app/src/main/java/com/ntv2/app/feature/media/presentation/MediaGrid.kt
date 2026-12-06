@@ -735,21 +735,33 @@ private fun CardBadge(text: String, modifier: Modifier = Modifier) {
 internal fun LibraryTabSelector(
     selected: com.ntv2.app.feature.media.presentation.state.LibraryTab,
     showAll: Boolean = false,
+    /** Celular: os chips dividem a largura em partes iguais (texto não quebra, todos do mesmo tamanho). */
+    fill: Boolean = false,
     onSelect: (com.ntv2.app.feature.media.presentation.state.LibraryTab) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = if (fill) Modifier.fillMaxWidth() else Modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (fill) 6.dp else 8.dp)
+    ) {
+        val chip = if (fill) Modifier.weight(1f) else Modifier
         if (showAll) LibraryTabChip(
             label = "Tudo",
+            modifier = chip,
+            compact = fill,
             active = selected == com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL,
             onClick = { onSelect(com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL) }
         )
         LibraryTabChip(
             label = "Filmes",
+            modifier = chip,
+            compact = fill,
             active = selected == com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES,
             onClick = { onSelect(com.ntv2.app.feature.media.presentation.state.LibraryTab.MOVIES) }
         )
         LibraryTabChip(
             label = "Séries",
+            modifier = chip,
+            compact = fill,
             active = selected == com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES,
             onClick = { onSelect(com.ntv2.app.feature.media.presentation.state.LibraryTab.SERIES) }
         )
@@ -757,13 +769,13 @@ internal fun LibraryTabSelector(
 }
 
 @Composable
-private fun LibraryTabChip(label: String, active: Boolean, onClick: () -> Unit) {
+private fun LibraryTabChip(label: String, active: Boolean, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = com.ntv2.app.core.ui.BrandShapes.Pill
     // Mesma transição dos cards da grade: zoom e aro com fade.
     val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .zIndex(if (focused) 1f else 0f)
             .onFocusChanged { focused = it.isFocused }
             .focusZoom(focus)
@@ -772,12 +784,14 @@ private fun LibraryTabChip(label: String, active: Boolean, onClick: () -> Unit) 
             .clickable(onClick = onClick)
             .background(if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.Fill)
             .focusRing(focus, 16.dp, if (active) FOCUS_ACCENT else com.ntv2.app.core.ui.BrandColors.BorderSubtle)
-            .height(32.dp)
-            .padding(horizontal = 14.dp),
+            .height(if (compact) 36.dp else 32.dp)
+            .padding(horizontal = if (compact) 6.dp else 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
+            maxLines = 1,
+            softWrap = false,
             color = if (active) com.ntv2.app.core.ui.BrandColors.OnCta else com.ntv2.app.core.ui.BrandColors.TextSecondary,
             style = if (active) com.ntv2.app.core.ui.NbrType.Chip else com.ntv2.app.core.ui.NbrType.Chip.copy(fontWeight = FontWeight.Medium)
         )

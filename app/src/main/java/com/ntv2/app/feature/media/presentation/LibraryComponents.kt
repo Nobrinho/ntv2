@@ -57,16 +57,18 @@ internal fun LibraryHeader(
     channelFocus: androidx.compose.ui.focus.FocusRequester,
     onChannelClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Celular: espaçamento menor e pílula do canal mais estreita para os filtros caberem. */
+    compact: Boolean = false,
     filters: @Composable () -> Unit
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f)) { filters() }
         if (channelName.isNotBlank()) {
-            ChannelPill(channelName, Modifier.focusRequester(channelFocus), onClick = onChannelClick)
+            ChannelPill(channelName, Modifier.focusRequester(channelFocus), maxWidth = if (compact) 116.dp else 180.dp, onClick = onChannelClick)
         }
         // Perfil atual (protótipo 45/66): avatar 36 dp que abre a troca de perfil; no infantil, selo violeta.
         val profiles = com.ntv2.app.core.profiles.LocalProfileActions.current
@@ -91,7 +93,7 @@ internal fun LibraryHeader(
 
 /** Pílula "Canal atual": 36 dp, fundo translúcido, borda sutil, nome 13 semibold + seta. Foco igual aos chips. */
 @Composable
-private fun ChannelPill(name: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ChannelPill(name: String, modifier: Modifier, maxWidth: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val shape = BrandShapes.Pill
     var focused by remember { mutableStateOf(false) }
     val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
@@ -99,7 +101,7 @@ private fun ChannelPill(name: String, modifier: Modifier, onClick: () -> Unit) {
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
             .focusZoom(focus)
-            .widthIn(max = 180.dp)
+            .widthIn(max = maxWidth)
             .height(36.dp)
             .clip(shape)
             .clickable(onClick = onClick)

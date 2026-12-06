@@ -295,6 +295,7 @@ private fun continueLabel(media: MediaCardUi): String {
  * Linha "nota · ano · gêneros · duração" do protótipo (13 sp, texto secundário). Ano e gêneros são
  * clicáveis: listam as mídias do canal com esse ano/gênero.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailMetaLine(
     details: MovieDetails?,
@@ -320,33 +321,44 @@ internal fun DetailMetaLine(
         // Tomatômetro: vermelho (fresh, >= 60%) ou verde (rotten), como no site.
         parts += { RatingBadge("RT", "$rt%", if (rt >= 60) Color(0xFFFA320A) else Color(0xFF0AC855), Color.White, style) }
     }
-    details?.year?.let { year ->
-        parts += { MetaText(year.toString(), style) { onFilterClick(SearchFilter(SearchFilterKind.YEAR, year.toString())) } }
-    }
-    genres.forEach { genre ->
-        parts += { MetaText(genre, style) { onFilterClick(SearchFilter(SearchFilterKind.GENRE, genre)) } }
-    }
     if (durationSecs > 0) parts += { MetaText(durationLabel(durationSecs), style) }
-    if (parts.isEmpty()) return
-    Row(
-        modifier = if (tv) Modifier else Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        parts.forEachIndexed { i, part ->
-            if (i > 0) Text("·", color = BrandColors.TextSecondary, style = style)
-            part()
+    // Selo ClassInd + pílulas de ano/gênero, no mesmo formato dos detalhes de série.
+    val pillStyle = if (tv) NbrType.Caption else NbrType.Secondary
+    val pills = buildList {
+        details?.year?.let { y -> add(y.toString() to SearchFilter(SearchFilterKind.YEAR, y.toString())) }
+        genres.forEach { g -> add(genrePt(g) to SearchFilter(SearchFilterKind.GENRE, g)) }
+    }
+    val hasBadge = com.ntv2.app.core.ui.classIndStyle(details?.ageRating) != null
+    if (parts.isEmpty() && pills.isEmpty() && !hasBadge) return
+    // Linha 1: classificação, notas e duração (sempre à vista). Linha 2: pílulas de ano/gênero, quebrando linha.
+    androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hasBadge || parts.isNotEmpty()) Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            com.ntv2.app.core.ui.ClassIndBadge(details?.ageRating, tv = tv)
+            parts.forEach { it() }
+        }
+        if (pills.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            pills.forEach { (label, filter) -> MetaLink(label, pillStyle, tv) { onFilterClick(filter) } }
         }
     }
 }
 
+/** Classificação que não vira selo ClassInd (valor fora do padrão): continua como chip de texto. */
+private fun ageChip(details: MovieDetails?): String? =
+    details?.ageRating?.takeIf { it.isNotBlank() && com.ntv2.app.core.ui.classIndStyle(it) == null }
+
 internal fun hasChips(details: MovieDetails?, partCount: Int): Boolean =
-    !details?.ageRating.isNullOrBlank() || !details?.quality.isNullOrBlank() || partCount >= 2
+    ageChip(details) != null || !details?.quality.isNullOrBlank() || partCount >= 2
 
 /** Chips em pílula: classificação, qualidade (SD/HD/FHD/4K) e quantidade de partes. */
 @Composable
 internal fun DetailChips(details: MovieDetails?, partCount: Int, tv: Boolean) {
-    details?.ageRating?.takeIf { it.isNotBlank() }?.let { MovieDetailChip(it.trim().replace(RX_COMMA_SEP, " • "), tv) }
+    ageChip(details)?.let { MovieDetailChip(it.trim().replace(RX_COMMA_SEP, " • "), tv) }
     // Mesmo selo da grade (SD/HD/FHD/4K); só cai no texto do canal quando ele não diz a resolução.
     details?.quality?.takeIf { it.isNotBlank() }?.let { q ->
         val badge = com.ntv2.app.core.player.VideoResolution.label(
@@ -359,25 +371,8 @@ internal fun DetailChips(details: MovieDetails?, partCount: Int, tv: Boolean) {
 }
 
 @Composable
-private fun MetaText(text: String, style: TextStyle, onClick: (() -> Unit)? = null) {
-    if (onClick == null) {
-        Text(text, color = BrandColors.TextSecondary, style = style, modifier = Modifier.padding(horizontal = 2.dp))
-        return
-    }
-    var focused by remember { mutableStateOf(false) }
-    val gliding = glideActive()
-    Text(
-        text,
-        color = if (focused) Color.White else BrandColors.TextSecondary,
-        style = style,
-        modifier = Modifier
-            .glideTarget(4.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .then(if (focused && !gliding) Modifier.border(2.dp, BrandColors.Accent, RoundedCornerShape(4.dp)) else Modifier)
-            .padding(horizontal = 2.dp, vertical = 2.dp)
-    )
+private fun MetaText(text: String, style: TextStyle) {
+    Text(text, color = BrandColors.TextSecondary, style = style, modifier = Modifier.padding(horizontal = 2.dp))
 }
 
 /** Chip com borda; com [onClick] é focável (D-pad) e clicável (toque). Usado também nos detalhes da série. */

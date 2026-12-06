@@ -291,10 +291,8 @@ internal fun PosterTrackRow(
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier) {
     val tablet = useTvLayout && !com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo().isTv
     val posterWidth = when {
-        phoneLibrary -> {
-            val columns = columnsForWidthDp(maxWidth.value)
-            (maxWidth - PHONE_GRID_GAP * (columns - 1)) / columns
-        }
+        // Celular (toque, sem zoom de foco): capas maiores, 2,5 por tela; a meia capa convida a rolar.
+        phoneLibrary -> (maxWidth - PHONE_GRID_GAP * 2) / 2.5f
         // Tablet deitado (visto de perto): pôster maior, ~6–7 por linha como na Netflix (com a escala de 1,3×).
         libraryStyle && tablet -> 123.dp
         libraryStyle && useTvLayout -> 100.dp

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,12 +71,16 @@ internal fun TouchSearchOverlay(
     filters: SearchFilters = SearchFilters(),
     filterOptions: SearchFilterOptions = SearchFilterOptions(),
     onFiltersChange: (SearchFilters) -> Unit = {},
-    actorCount: Int = 0
+    actorCount: Int = 0,
+    // Vem da tela: a busca sai da composição ao abrir os detalhes; assim a rolagem volta onde estava.
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    // Busca nova (texto/filtro mudou) volta ao topo; ao voltar dos detalhes a chave é a mesma e a posição fica.
+    val openedWith = remember { query to filters }
+    LaunchedEffect(query, filters) { if ((query to filters) != openedWith) gridState.scrollToItem(0) }
 
     // Busca por elenco (toque num ator): o texto fica desabilitado, o filtro é o ator. Com qualquer
     // filtro de gênero/ano/ator vindo de um chip o teclado não abre sozinho.
@@ -198,43 +203,42 @@ private fun SearchFilterChipsRow(
 ) {
     val showCategories = options.isAvailable
     if (!showCategories && !filters.isActive) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    // Chips num LazyRow com chave: o filtro marcado no painel surge com fade e some com fade ao desmarcar.
+    val chips = buildList {
         if (filters.type != SearchTypeFilter.ALL) {
-            SearchChip(filters.type.label, active = true, removable = true) { onChange(filters.copy(type = SearchTypeFilter.ALL)) }
-        } else if (showCategories) {
-            SearchChip("Tipo", active = false, onClick = onOpenFilters)
-        }
+            add(FilterChipSpec("type:on", filters.type.label, true) { onChange(filters.copy(type = SearchTypeFilter.ALL)) })
+        } else if (showCategories) add(FilterChipSpec("type", "Tipo", false, onOpenFilters))
         filters.actor?.let { a ->
             val count = if (actorCount == 1) "1 filme" else "$actorCount filmes"
-            SearchChip(if (actorCount > 0) "$a · $count" else a, active = true, removable = true) { onChange(filters.copy(actor = null)) }
+            add(FilterChipSpec("actor", if (actorCount > 0) "$a · $count" else a, true) { onChange(filters.copy(actor = null)) })
         }
-        filters.director?.let { d ->
-            SearchChip("Direção: $d", active = true, removable = true) { onChange(filters.copy(director = null)) }
-        }
-        filters.minImdbLabel?.let { SearchChip(it, active = true, removable = true) { onChange(filters.copy(minImdb = null)) } }
-        filters.minRtLabel?.let { SearchChip(it, active = true, removable = true) { onChange(filters.copy(minRt = null)) } }
+        filters.director?.let { d -> add(FilterChipSpec("director", "Direção: $d", true) { onChange(filters.copy(director = null)) }) }
+        filters.minImdbLabel?.let { add(FilterChipSpec("imdb", it, true) { onChange(filters.copy(minImdb = null)) }) }
+        filters.minRtLabel?.let { add(FilterChipSpec("rt", it, true) { onChange(filters.copy(minRt = null)) }) }
         if (filters.genres.isNotEmpty()) {
-            filters.genres.forEach { g ->
-                SearchChip(g, active = true, removable = true) { onChange(filters.copy(genres = filters.genres - g)) }
-            }
-        } else if (showCategories && options.genres.isNotEmpty()) {
-            SearchChip("Gênero", active = false, onClick = onOpenFilters)
-        }
+            filters.genres.forEach { g -> add(FilterChipSpec("genre:$g", g, true) { onChange(filters.copy(genres = filters.genres - g)) }) }
+        } else if (showCategories && options.genres.isNotEmpty()) add(FilterChipSpec("genre", "Gênero", false, onOpenFilters))
         if (filters.years.isNotEmpty()) {
-            filters.years.sortedDescending().forEach { y ->
-                SearchChip(y.toString(), active = true, removable = true) { onChange(filters.copy(years = filters.years - y)) }
-            }
-        } else if (showCategories && options.years.isNotEmpty()) {
-            SearchChip("Ano", active = false, onClick = onOpenFilters)
+            filters.years.sortedDescending().forEach { y -> add(FilterChipSpec("year:$y", y.toString(), true) { onChange(filters.copy(years = filters.years - y)) }) }
+        } else if (showCategories && options.years.isNotEmpty()) add(FilterChipSpec("year", "Ano", false, onOpenFilters))
+    }
+    val fade = androidx.compose.animation.core.tween<Float>(220)
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(chips, key = { it.key }, contentType = { "chip" }) { c ->
+            SearchChip(
+                c.label, active = c.active, removable = c.active,
+                modifier = Modifier.animateItem(fadeInSpec = fade, fadeOutSpec = fade),
+                onClick = c.onClick
+            )
         }
     }
 }
+
+private class FilterChipSpec(val key: String, val label: String, val active: Boolean, val onClick: () -> Unit)
 
 /** Painel de filtros: tipo (todos/filmes/séries) e vários gêneros/anos; aplica ao tocar. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

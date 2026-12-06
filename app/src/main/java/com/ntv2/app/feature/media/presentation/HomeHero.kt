@@ -375,6 +375,7 @@ internal fun HomeHeroPhone(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // Largura = tela − margem − 40 (espia o próximo); no tablet em pé, no máximo 360 dp.
+            // Proporção 2:3 do pôster: a capa aparece inteira (antes 4:5 cortava em cima e embaixo).
             val page = min(maxWidth - 40.dp, 360.dp)
             HorizontalPager(
                 state = pager,
@@ -385,7 +386,7 @@ internal fun HomeHeroPhone(
             ) { i ->
                 val m = items[i]
                 Box(
-                    Modifier.width(page).aspectRatio(4f / 5f).clip(BrandShapes.Lg).background(BrandColors.SurfaceAlt)
+                    Modifier.width(page).aspectRatio(2f / 3f).clip(BrandShapes.Lg).background(BrandColors.SurfaceAlt)
                         .clickable { lastTouch = SystemClock.uptimeMillis(); onDetails(m) }
                 ) {
                     val poster = m.posterPath

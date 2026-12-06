@@ -144,6 +144,8 @@ fun MediaLibraryScreen(
     // TV: resultado da busca que abriu os Detalhes. Ao fechar os Detalhes, a busca reabre com a
     // mesma consulta e o foco volta nesse resultado (redigitar pelo D-pad é caro).
     // Saveable: sobrevive à ida ao player (a Biblioteca sai da composição durante a reprodução).
+    // Rolagem da busca do celular: fica aqui porque a busca sai da tela enquanto os detalhes estão abertos.
+    var touchSearchGrid by remember { mutableStateOf(androidx.compose.foundation.lazy.grid.LazyGridState()) }
     var searchReturnMediaId by rememberSaveable { mutableStateOf<String?>(null) }
     // Controle de foco do "Carregar mais": ao clicar, o card sai da árvore quando os itens chegam
     // e o foco se perde (direcional depois "pula" pro último). Movemos o foco de forma explícita.
@@ -602,10 +604,12 @@ fun MediaLibraryScreen(
                     channelFocus = headerChannelFocus,
                     onChannelClick = { pickerFromHeader = true; channelPicker = true },
                     modifier = Modifier.padding(start = if (useTvLayout) 10.dp else 0.dp),
+                    compact = !useTvLayout,
                     filters = {
                         if (state.series.isNotEmpty()) LibraryTabSelector(
                             selected = state.libraryTab,
                             showAll = state.catalogChannel && state.homeGrid.isNotEmpty(),
+                            fill = !useTvLayout,
                             onSelect = { viewModel.onAction(MediaLibraryAction.SelectTab(it)) }
                         )
                     }
@@ -754,7 +758,7 @@ fun MediaLibraryScreen(
                 // Tablet deitado: medidas de TV, mas a grade rola por trás da barra inferior (navReserve).
                 val gridPadding = if (useTvLayout) PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 32.dp + navReserve)
                     else PaddingValues(top = 0.dp, bottom = navReserve + 12.dp)
-                val gridHGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
+                val gridHGap = if (useTvLayout) GRID_GAP else 10.dp // celular: vão menor = capas um pouco maiores
                 val gridVGap = if (useTvLayout) GRID_GAP else PHONE_GRID_GAP
                 val gridContent: @Composable () -> Unit = {
                 when {
@@ -887,6 +891,17 @@ fun MediaLibraryScreen(
                 }
                 // Atualizando (puxar no celular / "Atualizar" no rail da TV): thinking bar neon no topo da grade.
                 val motionOn = com.ntv2.app.core.ui.motionEnabled()
+                // Ao terminar: "Atualizado" discreto no lugar da barra por 1,5 s.
+                var justRefreshed by remember { mutableStateOf(false) }
+                var wasRefreshing by remember { mutableStateOf(false) }
+                LaunchedEffect(state.isRefreshing) {
+                    if (state.isRefreshing) { wasRefreshing = true; justRefreshed = false }
+                    else if (wasRefreshing) { wasRefreshing = false; justRefreshed = true; kotlinx.coroutines.delay(1500); justRefreshed = false }
+                }
+                // Enquanto a barra/mensagem aparece, a grade desce um pouco: a barra não cola no destaque.
+                val refreshGap by androidx.compose.animation.core.animateDpAsState(
+                    if (state.isRefreshing || justRefreshed) 12.dp else 0.dp, label = "refreshGap"
+                )
                 val refreshBar: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isRefreshing,
@@ -894,9 +909,21 @@ fun MediaLibraryScreen(
                         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Out)),
                         modifier = Modifier.align(Alignment.TopCenter).offset(y = (-12).dp).zIndex(1f)
                     ) { com.ntv2.app.core.ui.ThinkingBar(animate = motionOn) }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = justRefreshed,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.In)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(com.ntv2.app.core.ui.Motion.Out)),
+                        modifier = Modifier.align(Alignment.TopCenter).offset(y = (-8).dp).zIndex(1f)
+                    ) {
+                        Text(
+                            "Atualizado",
+                            color = com.ntv2.app.core.ui.BrandColors.TextMuted,
+                            style = com.ntv2.app.core.ui.NbrType.Caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp))
+                        )
+                    }
                 }
                 if (navRail) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scrollOnlyIfHidden { gridContent() }; refreshBar() }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { Box(Modifier.padding(top = refreshGap)) { scrollOnlyIfHidden { gridContent() } }; refreshBar() }
                 } else {
                     // Celular: atualizar a listagem puxando a tela para baixo. Enquanto atualiza, a thinking
                     // bar substitui o spinner; ao puxar, a seta padrão continua indicando o gesto.
@@ -925,7 +952,7 @@ fun MediaLibraryScreen(
                                 )
                             }
                         }
-                    ) { scrollOnlyIfHidden { gridContent() }; refreshBar() }
+                    ) { Box(Modifier.padding(top = refreshGap)) { scrollOnlyIfHidden { gridContent() } }; refreshBar() }
                 }
             }
         }
@@ -1014,6 +1041,7 @@ fun MediaLibraryScreen(
                     detailsMedia = null
                     viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
                     viewModel.onAction(MediaLibraryAction.DetailsClosed(media.mediaId))
+                    touchSearchGrid = androidx.compose.foundation.lazy.grid.LazyGridState() // lista nova começa do topo
                     viewModel.onAction(MediaLibraryAction.SearchByFilter(filter))
                     searching = true
                 },
@@ -1167,6 +1195,7 @@ fun MediaLibraryScreen(
                 )
             } else {
                 TouchSearchOverlay(
+                    gridState = touchSearchGrid,
                     showCovers = state.showCovers,
                     query = state.searchQuery,
                     searchInProgress = searchInProgress,
@@ -1179,6 +1208,7 @@ fun MediaLibraryScreen(
                     onClose = {
                         searching = false
                         searchReturnMediaId = null
+                        touchSearchGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
                         viewModel.onAction(MediaLibraryAction.SearchChanged(""))
                         viewModel.onAction(MediaLibraryAction.SetSearchFilters(com.ntv2.app.feature.media.presentation.state.SearchFilters()))
                     },
@@ -1225,6 +1255,7 @@ fun MediaLibraryScreen(
                     seriesFromSearch = true
                     openSeriesTmdbId = -1L
                     viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
+                    touchSearchGrid = androidx.compose.foundation.lazy.grid.LazyGridState() // lista nova começa do topo
                     viewModel.onAction(MediaLibraryAction.SearchByFilter(filter))
                     searching = true
                 },

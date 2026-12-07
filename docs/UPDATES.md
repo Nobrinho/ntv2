@@ -34,6 +34,15 @@ No repositório, configure GitHub Pages com a origem **GitHub Actions**. O envir
 O workflow testa o projeto, gera um APK assinado, calcula o hash, cria a GitHub Release, valida o
 arquivo publicado e só então publica o novo `update.json` no GitHub Pages.
 
+A Release também recebe `mapping-<versão>.txt`, o mapping do R8 gerado pelo mesmo
+`assembleRelease` que produziu o APK. Ele é necessário para traduzir stack traces ofuscados de
+crashes da release: o mapping gerado localmente tem outro `r8-map-id` e não serve. Para traduzir,
+baixe o asset da tag do crash e use o `retrace` do Android SDK (`cmdline-tools/latest/bin/retrace`):
+
+```
+retrace mapping-0.12.11.txt stacktrace.txt
+```
+
 ## Atualização obrigatória
 
 Por padrão, o workflow publica `required: false`. Para bloquear versões antigas, ajuste a geração

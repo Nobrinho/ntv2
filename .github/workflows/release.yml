@@ -102,6 +102,9 @@ jobs:
           # Cópia com nome fixo: releases/latest/download/ntv.apk sempre aponta para a versão mais
           # recente (link da página de instalação e do app Downloader nas TVs).
           cp "$SOURCE_APK" ntv.apk
+          # Mapping do R8 deste build exato: traduz stack traces ofuscados de crashes da release.
+          MAPPING_NAME="mapping-$VERSION_NAME.txt"
+          cp app/build/outputs/mapping/release/mapping.txt "$MAPPING_NAME"
           APK_SIZE=$(stat -c%s "$APK_NAME")
           APK_SHA256=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
           DOWNLOAD_URL="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG/$APK_NAME"
@@ -128,18 +131,20 @@ jobs:
               notes: ["Atualização do NTV " + $versionName]
             }' > update.json
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "mapping_name=$MAPPING_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Criar GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           APK_NAME: ${{ steps.metadata.outputs.apk_name }}
+          MAPPING_NAME: ${{ steps.metadata.outputs.mapping_name }}
         # Reexecutável: se a Release desta tag já existe (ex.: o deploy do Pages falhou e o job foi
         # rodado de novo), só substitui os arquivos em vez de falhar com "release already exists".
         run: |
           if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json --clobber
+            gh release upload "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json "$MAPPING_NAME" --clobber
           else
-            gh release create "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json --generate-notes --verify-tag
+            gh release create "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json "$MAPPING_NAME" --generate-notes --verify-tag
           fi
 
       - name: Validar arquivo publicado

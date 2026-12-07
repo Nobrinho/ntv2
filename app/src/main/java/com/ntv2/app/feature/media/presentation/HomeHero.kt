@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -358,61 +359,64 @@ internal fun HomeHeroPhone(
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
-    val pager = rememberPagerState { items.size }
-    val dragged by pager.interactionSource.collectIsDraggedAsState()
-    var lastTouch by remember { mutableLongStateOf(0L) }
-    if (dragged) lastTouch = SystemClock.uptimeMillis()
-    if (animationsEnabled && items.size > 1) {
-        LaunchedEffect(items.size) {
-            while (true) {
-                delay(6_000)
-                if (SystemClock.uptimeMillis() - lastTouch >= 10_000) {
-                    pager.animateScrollToPage((pager.currentPage + 1) % items.size)
+    // Lista nova (Filmes -> Séries) = pager novo. Reaproveitado, ele pedia a página antiga (crash 0.12.10).
+    key(items.map { it.mediaId }) {
+        val pager = rememberPagerState { items.size }
+        val dragged by pager.interactionSource.collectIsDraggedAsState()
+        var lastTouch by remember { mutableLongStateOf(0L) }
+        if (dragged) lastTouch = SystemClock.uptimeMillis()
+        if (animationsEnabled && items.size > 1) {
+            LaunchedEffect(items.size) {
+                while (true) {
+                    delay(6_000)
+                    if (SystemClock.uptimeMillis() - lastTouch >= 10_000) {
+                        pager.animateScrollToPage((pager.currentPage + 1) % items.size)
+                    }
                 }
             }
         }
-    }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Largura = tela − margem − 40 (espia o próximo); no tablet em pé, no máximo 360 dp.
-            // Proporção 2:3 do pôster: a capa aparece inteira (antes 4:5 cortava em cima e embaixo).
-            val page = min(maxWidth - 40.dp, 360.dp)
-            HorizontalPager(
-                state = pager,
-                pageSize = PageSize.Fixed(page),
-                pageSpacing = 12.dp,
-                contentPadding = PaddingValues(end = 40.dp),
-                key = { items[it].mediaId }
-            ) { i ->
-                val m = items[i]
-                Box(
-                    Modifier.width(page).aspectRatio(2f / 3f).clip(BrandShapes.Lg).background(BrandColors.SurfaceAlt)
-                        .clickable { lastTouch = SystemClock.uptimeMillis(); onDetails(m) }
-                ) {
-                    val poster = m.posterPath
-                    if (showCovers) {
-                        AsyncImage(
-                            model = poster?.let { tmdbAtWidth(it, "w500") } ?: m.backdropPath?.let { tmdbAtWidth(it, "w780") },
-                            contentDescription = m.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to BrandColors.Background.copy(alpha = 0.85f))))
-                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (poster == null || !showCovers) {
-                            val logo = m.logoPath
-                            if (showCovers && logo != null) AsyncImage(model = tmdbAtWidth(logo, "w300"), contentDescription = m.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 220.dp).heightIn(max = 70.dp))
-                            else Text(m.title, style = NbrType.PageTitle, color = BrandColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Largura = tela − margem − 40 (espia o próximo); no tablet em pé, no máximo 360 dp.
+                // Proporção 2:3 do pôster: a capa aparece inteira (antes 4:5 cortava em cima e embaixo).
+                val page = min(maxWidth - 40.dp, 360.dp)
+                HorizontalPager(
+                    state = pager,
+                    pageSize = PageSize.Fixed(page),
+                    pageSpacing = 12.dp,
+                    contentPadding = PaddingValues(end = 40.dp),
+                    key = { items[it].mediaId }
+                ) { i ->
+                    val m = items[i]
+                    Box(
+                        Modifier.width(page).aspectRatio(2f / 3f).clip(BrandShapes.Lg).background(BrandColors.SurfaceAlt)
+                            .clickable { lastTouch = SystemClock.uptimeMillis(); onDetails(m) }
+                    ) {
+                        val poster = m.posterPath
+                        if (showCovers) {
+                            AsyncImage(
+                                model = poster?.let { tmdbAtWidth(it, "w500") } ?: m.backdropPath?.let { tmdbAtWidth(it, "w780") },
+                                contentDescription = m.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
-                        val meta = listOfNotNull(m.genres.firstOrNull(), m.year?.toString(), m.ageRating).joinToString(" · ")
-                        if (meta.isNotEmpty()) Text(meta, style = NbrType.Caption, color = BrandColors.TextSecondary)
-                        HeroButton("Assistir", primary = true) { lastTouch = SystemClock.uptimeMillis(); onPlay(m) }
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to BrandColors.Background.copy(alpha = 0.85f))))
+                        Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (poster == null || !showCovers) {
+                                val logo = m.logoPath
+                                if (showCovers && logo != null) AsyncImage(model = tmdbAtWidth(logo, "w300"), contentDescription = m.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, modifier = Modifier.widthIn(max = 220.dp).heightIn(max = 70.dp))
+                                else Text(m.title, style = NbrType.PageTitle, color = BrandColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            val meta = listOfNotNull(m.genres.firstOrNull(), m.year?.toString(), m.ageRating).joinToString(" · ")
+                            if (meta.isNotEmpty()) Text(meta, style = NbrType.Caption, color = BrandColors.TextSecondary)
+                            HeroButton("Assistir", primary = true) { lastTouch = SystemClock.uptimeMillis(); onPlay(m) }
+                        }
                     }
                 }
             }
+            if (items.size > 1) HeroDots(items.size, pager.currentPage)
         }
-        if (items.size > 1) HeroDots(items.size, pager.currentPage)
     }
 }
 

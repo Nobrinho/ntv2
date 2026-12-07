@@ -121,6 +121,11 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // Outro ID para instalar ao lado da release; nome "NBR Play Dev" em src/debug/res.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         // Medição de desempenho: igual à release (R8, baseline profile), mas assinada com a chave de
         // debug e com outro ID, para instalar ao lado do app sem desinstalar nada. Não é publicada.
         create("benchmark") {

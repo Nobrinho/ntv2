@@ -37,15 +37,15 @@ fun Ntv2App(
         ) {
             // Tablet deitado (visual de TV, visto de perto): as medidas de TV ficavam pequenas demais (pôster
             // de 100 dp, ~12 por linha; a Netflix no mesmo tablet usa ~200 dp). Escala tudo por igual.
+            // Um só ponto de chamada: com um if/else em volta, girar a tela trocava de ramo e o Compose
+            // descartava o AppNavHost inteiro (voltava ao splash e ao "Quem está assistindo?").
             val density = androidx.compose.ui.platform.LocalDensity.current
-            if (adaptive.useTvLayout && !adaptive.isTv) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.compose.ui.platform.LocalDensity provides
-                        androidx.compose.ui.unit.Density(density.density * TABLET_SCALE, density.fontScale)
-                ) { AppNavHost(appContainer = appContainer) }
-            } else {
-                AppNavHost(appContainer = appContainer)
-            }
+            val scaled = if (adaptive.useTvLayout && !adaptive.isTv) {
+                androidx.compose.ui.unit.Density(density.density * TABLET_SCALE, density.fontScale)
+            } else density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides scaled
+            ) { AppNavHost(appContainer = appContainer) }
         }
     }
 }

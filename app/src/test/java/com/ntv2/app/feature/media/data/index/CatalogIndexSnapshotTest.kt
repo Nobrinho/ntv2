@@ -204,4 +204,12 @@ class CatalogIndexSnapshotTest {
         // Seed do index.json não regrava conteúdo próprio (chega pelo sync).
         assertTrue(IndexCatalogSeed.from(snap).rows.isEmpty())
     }
+
+    @Test
+    fun `seasons do catálogo viram título e capa por temporada`() {
+        val info = parseSeasonInfo(JSONObject("""{"1": {"title": "Temporada 1", "poster_url": "https://p/s1"},
+            "2": {"title": null, "poster_url": null}, "x": {"title": "ignorado"}, "3": {"overview": "só sinopse"}}"""))
+        assertEquals(mapOf(1 to SeasonInfo("Temporada 1", "https://p/s1")), info)
+        assertTrue(parseSeasonInfo(null).isEmpty())
+    }
 }

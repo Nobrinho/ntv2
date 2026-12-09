@@ -241,7 +241,8 @@ private fun parseCatalogSeries(o: JSONObject) = IndexSeries(
     trailerUrl = o.text("trailer_url"),
     director = o.directorText(),
     imdbRating = o.imdbRating(),
-    rtScore = o.rtScore()
+    rtScore = o.rtScore(),
+    seasonInfo = com.ntv2.app.feature.media.data.index.parseSeasonInfo(o.optJSONObject("seasons"))
 )
 
 private fun parseCatalogEpisode(o: JSONObject, seasonNumber: Int) = IndexEpisode(

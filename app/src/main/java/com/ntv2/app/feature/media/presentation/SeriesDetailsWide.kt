@@ -124,7 +124,7 @@ internal fun SeriesDetailsWide(
     val dim by animateFloatAsState(if (folded) 0.6f else 0f, tween(300), label = "dim")
 
     Box(Modifier.fillMaxSize()) {
-        WideBackdrop(series, showCovers)
+        WideBackdrop(series, current, showCovers)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(BrandColors.Background))
         LazyColumn(
             state = listState,
@@ -198,7 +198,7 @@ internal fun SeriesDetailsWide(
                         ) {
                             seasons.forEach { s ->
                                 SeriesTvSeasonChip(
-                                    label = if (seasons.size > 6) "T${s.number}" else "Temporada ${s.number}",
+                                    label = if (seasons.size > 6) "T${s.number}" else s.label,
                                     selected = s.number == current?.number,
                                     modifier = (if (s.number == current?.number) Modifier.focusRequester(seasonFocus) else Modifier)
                                         .focusProperties { if (episodes.isNotEmpty()) down = firstEpFocus },
@@ -207,7 +207,7 @@ internal fun SeriesDetailsWide(
                             }
                         }
                     } else if (seasons.size > 1 && current != null) {
-                        SeriesSeasonSelectorChip("Temporada ${current.number}", onOpenSeasonSheet)
+                        SeriesSeasonSelectorChip(current.label, onOpenSeasonSheet)
                     } else {
                         Text("Episódios", style = NbrType.SheetTitle.copy(fontSize = 18.sp), color = SeriesText)
                     }
@@ -291,8 +291,8 @@ internal fun SeriesDetailsWide(
 
 /** Arte nítida em tela cheia; degradê só onde há texto (esquerda e base). */
 @Composable
-private fun WideBackdrop(series: SeriesSummary, showCovers: Boolean) {
-    val hero = (series.backdropUrl ?: series.posterUrl)?.let { tmdbAtWidth(it, "w1280") }
+private fun WideBackdrop(series: SeriesSummary, season: SeasonSummary?, showCovers: Boolean) {
+    val hero = (series.backdropUrl ?: season?.posterUrl ?: series.posterUrl)?.let { tmdbAtWidth(it, "w1280") }
     Box(Modifier.fillMaxSize().background(BrandColors.Background)) {
         if (showCovers && hero != null) {
             AsyncImage(model = hero, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopEnd, modifier = Modifier.fillMaxSize())

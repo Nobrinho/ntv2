@@ -90,6 +90,22 @@ data class IndexEpisode(
 /** Uma temporada: número + episódios em ordem. */
 data class IndexSeason(val number: Int, val episodes: List<IndexEpisode>)
 
+/** Título e capa próprios de uma temporada (`catalog_series.seasons`); null = os da série. */
+data class SeasonInfo(val title: String?, val posterUrl: String?)
+
+/** `{"2": {"title", "poster_url"}}` → por número da temporada. Ausente ou fora do formato = vazio. */
+internal fun parseSeasonInfo(o: JSONObject?): Map<Int, SeasonInfo> {
+    if (o == null) return emptyMap()
+    val out = HashMap<Int, SeasonInfo>()
+    for (key in o.keys()) {
+        val n = key.toIntOrNull() ?: continue
+        val s = o.optJSONObject(key) ?: continue
+        val info = SeasonInfo(s.cleanString("title"), s.cleanString("poster_url"))
+        if (info.title != null || info.posterUrl != null) out[n] = info
+    }
+    return out
+}
+
 /** Uma série do índice (schema v2), agrupando temporadas/episódios. */
 data class IndexSeries(
     val tmdbId: Long,
@@ -112,7 +128,9 @@ data class IndexSeries(
     /** Capa horizontal oficial (fanart.tv `tvthumb`); null = backdrop + logo. */
     val thumbUrl: String? = null,
     /** Classificação da série no padrão do app (`extra.certification`). */
-    val certification: String? = null
+    val certification: String? = null,
+    /** Título e capa por temporada (`seasons` do catálogo); temporada ausente = os da série. */
+    val seasonInfo: Map<Int, SeasonInfo> = emptyMap()
 ) {
     /** Série própria (NBR Studio, sem TMDB): [tmdbId] é a chave local de [NtvIds.ownKey]. */
     val isOwn: Boolean get() = com.ntv2.app.core.catalog.NtvIds.isOwnKey(tmdbId)

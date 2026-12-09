@@ -8,7 +8,9 @@ data class UpNextEpisode(
     val channelName: String,
     val durationSeconds: Int,
     val fileName: String?,
-    val thumbnailPath: String?
+    val thumbnailPath: String?,
+    /** Logo do título (a da série); o aviso de próximo episódio mostra ela antes da capa. */
+    val logoPath: String? = null
 )
 
 /**

@@ -964,7 +964,8 @@ class MediaLibraryViewModel(
             channelName = next.channelTitle,
             durationSeconds = resolved.durationSeconds,
             fileName = resolved.fileName,
-            thumbnailPath = next.posterPath ?: next.backdropPath
+            thumbnailPath = next.posterPath ?: next.backdropPath,
+            logoPath = next.logoPath
         )
     }
 

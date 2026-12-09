@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -393,6 +395,8 @@ fun PlaybackScreen(
     }
     // Sub-seletor (áudio/legenda) aberto a partir de Opções: Voltar retorna para Opções.
     var pickerFromSettings by remember { mutableStateOf(false) }
+    // Preencher tela: corta as bordas pretas (como o zoom do YouTube). Pinça no celular, opção no painel.
+    var fillScreen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // Ao fechar o modal, devolve o foco ao botão Opções (ou à linha do tempo, se indisponível).
     val settingsFocus = remember { FocusRequester() }
     LaunchedEffect(trackPicker) {
@@ -586,6 +590,8 @@ fun PlaybackScreen(
                     verticalAdjustmentEnabled = videoIsFullscreen && !controlsVisible,
                     controlsVisible = controlsVisible,
                     isTv = adaptive.isTv,
+                    fillScreen = fillScreen,
+                    onFillScreenChange = { fillScreen = it },
                     onReveal = { reveal() },
                     onSeek = { delta -> seekBy(delta); reveal() },
                     onTapSeek = { delta -> tapSeek(delta) },
@@ -748,6 +754,8 @@ fun PlaybackScreen(
                     tracks = tracks,
                     onOpenAudio = { pickerFromSettings = true; trackPicker = TrackPicker.Audio; controlsNonce++ },
                     onOpenSubtitle = { pickerFromSettings = true; trackPicker = TrackPicker.Subtitle; controlsNonce++ },
+                    fillScreen = fillScreen,
+                    onToggleFillScreen = { fillScreen = !fillScreen; controlsNonce++ },
                     onDismiss = { trackPicker = null; controlsNonce++ }
                 )
                 TrackPicker.Audio,
@@ -787,6 +795,8 @@ fun PlaybackScreen(
 }
 
 private const val UP_NEXT_AUTOPLAY_SECONDS = 8
+/** Quanto a pinça precisa abrir (ou fechar, o inverso) para trocar o modo de tela. */
+private const val PINCH_FILL = 1.15f
 
 @Composable
 private fun UpNextOverlay(
@@ -817,6 +827,21 @@ private fun UpNextOverlay(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Logo sempre que houver; a capa só como alternativa.
+            val art = next.logoPath ?: next.thumbnailPath
+            if (art != null) {
+                coil.compose.AsyncImage(
+                    model = art,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier
+                        .padding(bottom = 16.dp)
+                        .then(
+                            if (next.logoPath != null) Modifier.fillMaxWidth(0.6f).height(80.dp)
+                            else Modifier.height(140.dp)
+                        )
+                )
+            }
             Text(
                 "Próximo episódio",
                 color = com.ntv2.app.core.ui.BrandColors.TextSecondary,
@@ -874,6 +899,8 @@ internal fun VideoSurface(
     /** Controles abertos: o aviso de carregamento desce para baixo da barra superior. */
     controlsVisible: Boolean = false,
     isTv: Boolean,
+    fillScreen: Boolean = false,
+    onFillScreenChange: (Boolean) -> Unit = {},
     onReveal: () -> Unit,
     onSeek: (Long) -> Unit,
     onTapSeek: (Long) -> Unit = onSeek,
@@ -912,6 +939,20 @@ internal fun VideoSurface(
                     )
                 }
             }
+            // Pinça com dois dedos (celular/tablet): abrir preenche a tela, fechar volta ao vídeo inteiro.
+            .then(if (isTv) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    var zoom = 1f
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } >= 2) {
+                            zoom *= event.calculateZoom()
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (zoom > PINCH_FILL) onFillScreenChange(true) else if (zoom < 1f / PINCH_FILL) onFillScreenChange(false)
+                }
+            })
             // Celular: toque duplo nas laterais volta/avança (no lugar dos botões -10/+10).
             .then(if (isTv) Modifier.clickable { onReveal() } else Modifier.tapToSeek(onTap = onReveal, onSeek = onTapSeek)),
         contentAlignment = Alignment.Center
@@ -925,7 +966,11 @@ internal fun VideoSurface(
                         layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                     }
                 },
-                update = { view -> view.player = player() },
+                update = { view ->
+                    view.player = player()
+                    view.resizeMode = if (fillScreen) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                },
                 onRelease = { view -> view.player = null },
                 modifier = Modifier.fillMaxSize()
             )

@@ -212,7 +212,7 @@ internal fun SeriesDetailsOverlay(
                 contentPadding = PaddingValues(bottom = navBottom + 24.dp)
             ) {
                 item(key = "hero") {
-                    SeriesHero(series, showCovers, onClose, onFilterClick)
+                    SeriesHero(series, current, showCovers, onClose, onFilterClick)
                 }
                 item(key = "content") {
                     Column(
@@ -263,7 +263,7 @@ internal fun SeriesDetailsOverlay(
                                     color = SeriesText
                                 )
                                 if (hasSeasonRow && current != null) {
-                                    SeriesSeasonSelectorChip("Temporada ${current.number}") { seasonSheet = true }
+                                    SeriesSeasonSelectorChip(current.label) { seasonSheet = true }
                                 }
                             }
                             SeriesSeasonProgress(watchedIn(current), current?.episodes?.size ?: 0, tv = false)
@@ -293,7 +293,7 @@ internal fun SeriesDetailsOverlay(
                     seasons.forEach { s ->
                         val total = s.episodes.size
                         SeriesSeasonOption(
-                            label = "Temporada ${s.number}",
+                            label = s.label,
                             subtitle = "${if (total == 1) "1 episódio" else "$total episódios"} · ${watchedIn(s)} assistidos",
                             selected = s.number == current?.number,
                             onClick = { onSelectSeason(s.number); seasonSheet = false }
@@ -356,12 +356,13 @@ internal fun SeriesDetailsOverlay(
 @Composable
 private fun SeriesHero(
     series: SeriesSummary,
+    season: SeasonSummary?,
     showCovers: Boolean,
     onClose: () -> Unit,
     onFilterClick: (SearchFilter) -> Unit
 ) {
     Box(modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp)) {
-        SeriesBackdrop(series, showCovers, Modifier.matchParentSize())
+        SeriesBackdrop(series, season, showCovers, Modifier.matchParentSize())
         // Ações no topo e título no fundo; título longo empurra o hero para baixo em vez de subir.
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
@@ -474,8 +475,8 @@ private fun SeriesCountChips(series: SeriesSummary, tv: Boolean) {
 
 /** Capa da série no hero do celular: degradê vertical bg@33% → bg@13% (40%) → bg@93%. */
 @Composable
-private fun SeriesBackdrop(series: SeriesSummary, showCovers: Boolean, modifier: Modifier) {
-    val hero = (series.backdropUrl ?: series.posterUrl)?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w780") }
+private fun SeriesBackdrop(series: SeriesSummary, season: SeasonSummary?, showCovers: Boolean, modifier: Modifier) {
+    val hero = (series.backdropUrl ?: season?.posterUrl ?: series.posterUrl)?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w780") }
     Box(modifier = modifier) {
         if (showCovers && hero != null) {
             AsyncImage(model = hero, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

@@ -96,7 +96,16 @@ data class SeriesSummary(
     val libraryKey: String get() = "tv:$tmdbId"
 }
 
-data class SeasonSummary(val number: Int, val episodes: List<MediaItemSummary>)
+data class SeasonSummary(
+    val number: Int,
+    val episodes: List<MediaItemSummary>,
+    /** Nome da temporada no TMDB ("A Batalha Final"); null = "Temporada N". */
+    val title: String? = null,
+    /** Capa da temporada; null = a da série. */
+    val posterUrl: String? = null
+) {
+    val label: String get() = title ?: "Temporada $number"
+}
 
 data class MediaPage(
     val items: List<MediaItemSummary>,

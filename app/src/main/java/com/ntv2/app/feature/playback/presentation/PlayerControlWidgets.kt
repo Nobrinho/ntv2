@@ -209,7 +209,7 @@ internal fun OverlayChip(
     }
 }
 
-/** Linha do tempo com buffer, progresso e knob. ← / → dão seek. */
+/** Linha do tempo com buffer e progresso. ← / → dão seek. */
 @Composable
 internal fun Scrubber(
     modifier: Modifier,
@@ -291,13 +291,7 @@ internal fun Scrubber(
                 size = Size(w * played, trackH),
                 cornerRadius = radius
             )
-            // Knob
-            // O protótipo não desenha marcador; fica um pequeno (6 dp) para a área de arrastar continuar visível.
-            val knobR = if (focused) 10.dp.toPx() else 6.dp.toPx()
-            if (focused) {
-                drawCircle(color = com.ntv2.app.core.ui.BrandColors.Accent.copy(alpha = 0.33f), radius = knobR + 6.dp.toPx(), center = Offset(w * played, cy))
-            }
-            drawCircle(color = com.ntv2.app.core.ui.BrandColors.Accent, radius = knobR, center = Offset(w * played, cy))
+            // Sem marcador no fim do trecho assistido (como o protótipo); com foco o trilho já engrossa.
         }
         // Tempo sobre o knob enquanto a linha do tempo está focada (TV).
         if (showTimeBubble && focused) {

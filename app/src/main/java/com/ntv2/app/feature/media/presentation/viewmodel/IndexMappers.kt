@@ -40,7 +40,8 @@ internal fun com.ntv2.app.feature.media.data.index.IndexMovie.toSummary(
 internal fun com.ntv2.app.feature.media.data.index.IndexEpisode.toSummary(
     channelId: Long,
     channelTitle: String,
-    series: com.ntv2.app.feature.media.data.index.IndexSeries
+    series: com.ntv2.app.feature.media.data.index.IndexSeries,
+    seasonPoster: String? = series.seasonInfo[seasonNumber]?.posterUrl
 ): MediaItemSummary = MediaItemSummary(
     mediaId = "${channelId}_$videoMessageId",
     channelId = channelId,
@@ -52,7 +53,7 @@ internal fun com.ntv2.app.feature.media.data.index.IndexEpisode.toSummary(
     thumbnailPath = null,
     fileId = 0,
     coverAspectRatio = 0f,
-    posterPath = posterUrl ?: series.posterUrl,
+    posterPath = posterUrl ?: seasonPoster ?: series.posterUrl,
     synopsis = overview,
     genres = series.genres.joinToString(", ").ifBlank { null },
     backdropPath = backdropUrl ?: series.backdropUrl,
@@ -89,9 +90,12 @@ internal fun com.ntv2.app.feature.media.data.index.IndexSeries.toSeriesSummary(
         certification = certification,
         overview = overview?.takeIf { it.isNotBlank() },
         seasons = seasons.map { season ->
+            val info = seasonInfo[season.number]
             com.ntv2.app.feature.media.domain.SeasonSummary(
                 number = season.number,
-                episodes = season.episodes.map { it.toSummary(channelId, channelTitle, this) }
+                episodes = season.episodes.map { it.toSummary(channelId, channelTitle, this) },
+                title = info?.title,
+                posterUrl = info?.posterUrl
             )
         }
     )

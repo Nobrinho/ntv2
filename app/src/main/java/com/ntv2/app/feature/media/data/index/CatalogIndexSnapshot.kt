@@ -76,7 +76,8 @@ object CatalogIndexSnapshot {
                     rtScore = d.rtScore(),
                     ntvId = ntvId,
                     thumbUrl = d.text("thumb_url"),
-                    certification = d.certification()
+                    certification = d.certification(),
+                    seasonInfo = parseSeasonInfo(d.optJSONObject("seasons"))
                 )
             }
             // Mesma ordem do index.json (gerar_indice.py: título em minúsculas).

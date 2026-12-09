@@ -68,6 +68,8 @@ internal fun PlayerSettingsOverlay(
     tracks: MediaTracksInfo,
     onOpenAudio: () -> Unit,
     onOpenSubtitle: () -> Unit,
+    fillScreen: Boolean = false,
+    onToggleFillScreen: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val selectedSubtitle = tracks.subtitles.firstOrNull { it.isSelected }?.label ?: "Desativadas"
@@ -96,8 +98,16 @@ internal fun PlayerSettingsOverlay(
                 label = "Áudio",
                 value = selectedAudio,
                 enabled = tracks.audios.size > 1,
-                modifier = if (tracks.subtitles.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
+                modifier = if (tracks.subtitles.isEmpty() && tracks.audios.size > 1) Modifier.focusRequester(firstFocus) else Modifier,
                 onClick = onOpenAudio
+            )
+            PlayerSettingsRow(
+                icon = NbrIcons.Maximize,
+                label = "Preencher tela",
+                value = if (fillScreen) "Ligado" else "Desligado",
+                enabled = true,
+                modifier = if (tracks.subtitles.isEmpty() && tracks.audios.size <= 1) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = onToggleFillScreen
             )
         }
     }

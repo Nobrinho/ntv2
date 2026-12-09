@@ -30,12 +30,6 @@ internal object ChatListLoading {
     const val CONNECTION_WAIT_MS = 15_000L
 
     /**
-     * Principal e arquivados vazios: a sessão ainda não sincronizou (conta logada sempre tem ao menos
-     * um chat — no mínimo o do próprio Telegram).
-     */
-    fun looksUnsynced(main: LongArray, archive: LongArray): Boolean = main.isEmpty() && archive.isEmpty()
-
-    /**
      * Chama [loadMore] até a lista acabar, até [maxCalls] carregamentos ou até esgotar as novas
      * tentativas de erro. Retorna true se chegou ao fim da lista.
      */
@@ -62,11 +56,4 @@ internal object ChatListLoading {
         }
         return false
     }
-
-    /**
-     * Junta os ids da lista principal com os dos arquivados (canais arquivados no Telegram ficavam
-     * de fora), sem repetir, na ordem: principal e depois arquivados; no máximo [limit].
-     */
-    fun mergeChatIds(main: LongArray, archive: LongArray, limit: Int): List<Long> =
-        (main.asSequence() + archive.asSequence()).distinct().take(limit).toList()
 }

@@ -62,6 +62,7 @@ class RealTdlibGateway(
     companion object {
         private const val TAG = "RealTdlibGateway"
         private const val SMALL_FILE_TIMEOUT_MS = 8_000L
+        private const val CHAT_AVATAR_TIMEOUT_MS = 2_500L
         private const val CLOSE_TIMEOUT_MS = 20_000L
         private const val PAGE_CONCURRENCY = 8
 
@@ -400,28 +401,24 @@ class RealTdlibGateway(
 
     override suspend fun listChats(limit: Int): List<TelegramChatSummary> {
         ensureConfigured()
-        // GetChats sozinho pode vir vazio numa sessão nova: LoadChats popula as listas. Inclui os
-        // ARQUIVADOS — no Telegram é comum arquivar canais, e antes eles nunca apareciam no app.
+        // GetChats sozinho pode vir vazio numa sessão nova: LoadChats popula a lista. Só a lista
+        // principal: carregar os arquivados também deixava a 1ª carga lenta e não é necessário.
         val main = TdApi.ChatListMain()
-        val archive = TdApi.ChatListArchive()
         var mainIds = longArrayOf()
-        var archiveIds = longArrayOf()
         // Logo após o login a lista vinha VAZIA (o TDLib ainda sincronizava a sessão nova com o
         // servidor) e a tela de canais ficava sem nada até reiniciar o app. Conta logada sempre tem
         // ao menos um chat: lista vazia = ainda sincronizando → espera a conexão e tenta de novo.
         for (attempt in 1..ChatListLoading.EMPTY_LIST_ATTEMPTS) {
             withTimeoutOrNull(ChatListLoading.CONNECTION_WAIT_MS) { connectionReady.first { it } }
             loadChatList(main, limit)
-            loadChatList(archive, limit)
             mainIds = (send(TdApi.GetChats(main, limit)) as? TdApi.Chats)?.chatIds ?: longArrayOf()
-            archiveIds = (send(TdApi.GetChats(archive, limit)) as? TdApi.Chats)?.chatIds ?: longArrayOf()
-            if (!ChatListLoading.looksUnsynced(mainIds, archiveIds)) break
+            if (mainIds.isNotEmpty()) break
             if (attempt < ChatListLoading.EMPTY_LIST_ATTEMPTS) {
                 Log.w(TAG, "listChats: lista vazia (tentativa $attempt) — sessão ainda sincronizando")
                 delay(ChatListLoading.EMPTY_LIST_RETRY_MS * attempt)
             }
         }
-        val chatIds = ChatListLoading.mergeChatIds(mainIds, archiveIds, limit)
+        val chatIds = mainIds.take(limit)
 
         // Resolve os chats em paralelo (antes: N+1 serial, ~1 round-trip por chat).
         return coroutineScope {
@@ -445,7 +442,7 @@ class RealTdlibGateway(
         }.also { chats ->
             Log.i(
                 TAG,
-                "listChats: principal=${mainIds.size} arquivados=${archiveIds.size} total=${chatIds.size} " +
+                "listChats: principal=${mainIds.size} total=${chatIds.size} " +
                     "resolvidos=${chats.size} por tipo=${chats.groupingBy { it.type }.eachCount()}"
             )
         }
@@ -461,7 +458,9 @@ class RealTdlibGateway(
         small.local?.let { local ->
             if (local.isDownloadingCompleted && local.path.isNotBlank()) return local.path
         }
-        val file = downloadSmallFile(small.id) ?: return null
+        // Prazo curto: a lista inteira espera o avatar mais lento. O TDLib continua baixando em
+        // segundo plano, então na próxima abertura o avatar já vem do disco.
+        val file = downloadSmallFile(small.id, CHAT_AVATAR_TIMEOUT_MS) ?: return null
         return file.local?.path?.takeIf { it.isNotBlank() }
     }
 
@@ -605,8 +604,8 @@ class RealTdlibGateway(
      * arquivo preso (rede instável, TDLib reconectando) segurava a lista de canais ou a página inteira,
      * que espera todos os itens juntos. No prazo esgotado devolve null e o card fica sem imagem.
      */
-    private suspend fun downloadSmallFile(fileId: Int): TdApi.File? =
-        kotlinx.coroutines.withTimeoutOrNull(SMALL_FILE_TIMEOUT_MS) {
+    private suspend fun downloadSmallFile(fileId: Int, timeoutMs: Long = SMALL_FILE_TIMEOUT_MS): TdApi.File? =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
             send(TdApi.DownloadFile(fileId, 16, 0L, 0L, true)) as? TdApi.File
         }
 

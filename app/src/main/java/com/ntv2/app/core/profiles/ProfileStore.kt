@@ -275,7 +275,11 @@ class ProfileStore internal constructor(
 data class ProfileActions(
     val current: Profile? = null,
     val openSwitcher: () -> Unit = {},
-    val openManage: () -> Unit = {}
+    val openManage: () -> Unit = {},
+    /** Aviso não lido na conta: bolinha vermelha no ícone do perfil (sem número). */
+    val hasUnreadNotifications: Boolean = false,
+    /** Abre os pedidos de mídia (com o texto da busca, se houver); null = sem backend. */
+    val openRequests: ((String?) -> Unit)? = null
 )
 
 val LocalProfileActions = staticCompositionLocalOf { ProfileActions() }

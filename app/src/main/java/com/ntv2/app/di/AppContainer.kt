@@ -128,6 +128,10 @@ interface AppContainer {
     val deviceLinkRepository: com.ntv2.app.core.backend.link.DeviceLinkRepository?
     /** "Minha conta" (identificador, bloqueio, denúncias, apagar meus dados); null = backend desligado. */
     val accountRepository: com.ntv2.app.core.backend.account.AccountRepository?
+    /** Caixa de avisos da conta (bolinha no perfil); null = backend desligado. */
+    val notificationsRepository: com.ntv2.app.core.backend.notifications.NotificationsRepository?
+    /** Pedidos de mídia (busca no TMDB pelo backend, enviar, meus pedidos); null = backend desligado. */
+    val requestsRepository: com.ntv2.app.core.backend.requests.RequestsRepository?
     val catalogSearch: com.ntv2.app.feature.media.data.index.CatalogSearch
 
     /** Catálogo local (flag `remote_catalog`); null com o backend desligado. */
@@ -509,6 +513,18 @@ class DefaultAppContainer(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { profileStore.resetToDefaults() }
             }
         )
+    }
+
+    override val notificationsRepository: com.ntv2.app.core.backend.notifications.NotificationsRepository? by lazy {
+        if (!backendClient.config.enabled) return@lazy null
+        backendSession // liga o token do usuário no cliente antes da primeira chamada
+        com.ntv2.app.core.backend.notifications.NotificationsRepository(backendClient)
+    }
+
+    override val requestsRepository: com.ntv2.app.core.backend.requests.RequestsRepository? by lazy {
+        if (!backendClient.config.enabled) return@lazy null
+        backendSession // liga o token do usuário no cliente antes da primeira chamada
+        com.ntv2.app.core.backend.requests.RequestsRepository(backendClient)
     }
 
     override val deviceLinkRepository: com.ntv2.app.core.backend.link.DeviceLinkRepository? by lazy {

@@ -115,6 +115,12 @@ fun ProfilesHost(
     onExitRequest: () -> Unit = {},
     /** false com um diálogo global por cima: sem a trava, o diálogo consegue pegar o foco. */
     trapFocus: Boolean = true,
+    /** Bolinha em "Avisos" no painel de troca de perfil. */
+    hasUnreadNotifications: Boolean = false,
+    /** Abre a caixa de avisos; null = sem backend (a opção não aparece). */
+    onOpenNotifications: (() -> Unit)? = null,
+    /** Abre os pedidos de mídia; null = sem backend. Some no perfil infantil. */
+    onOpenRequests: (() -> Unit)? = null,
     onNavigate: (ProfileScreen?) -> Unit
 ) {
     if (screen == null) return
@@ -164,6 +170,9 @@ fun ProfilesHost(
             onPick = { requestSwitch(it, fromPicker = false) },
             onAdd = { onNavigate(ProfileScreen.Edit(Profile.new(color = profiles.size % ProfilePalette.size), true)) },
             onManage = { onNavigate(ProfileScreen.Manage) },
+            hasUnreadNotifications = hasUnreadNotifications,
+            onNotifications = onOpenNotifications,
+            onRequests = onOpenRequests?.takeIf { profiles.firstOrNull { it.id == activeId }?.kids != true },
             onDismiss = { onNavigate(null) }
         )
         return
@@ -475,7 +484,13 @@ private fun EditProfile(
             Text("Trocar avatar", style = NbrType.Chip, color = BrandColors.Accent)
         }
         ProfileSectionLabel("Nome")
-        NameField(draft.name) { onChange(draft.copy(name = it.take(ProfileRules.MAX_NAME))) }
+        com.ntv2.app.core.ui.DpadTextField(
+            value = draft.name,
+            onChange = { onChange(draft.copy(name = it.take(ProfileRules.MAX_NAME))) },
+            placeholder = "Nome do perfil",
+            capitalization = KeyboardCapitalization.Words,
+            trailing = { Text("${draft.name.length}/${ProfileRules.MAX_NAME}", style = NbrType.Caption, color = BrandColors.TextMuted) }
+        )
         ProfileSectionLabel("Acesso")
         val access = buildList<@Composable () -> Unit> {
             add { ProfileRow(NbrIcons.Lock, "PIN do perfil", "Pedido ao entrar neste perfil", onPin) { ProfileValue(if (draft.hasPin) "Ativado" else "Desligado", muted = !draft.hasPin) } }
@@ -502,90 +517,6 @@ private fun EditProfile(
         if (isNew) ProfileButton("Salvar perfil", onSave)
         if (canDelete) ProfileButton("Excluir perfil", onDelete, primary = false, destructive = true, icon = NbrIcons.Trash2)
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-/**
- * Campo do nome. No controle remoto (TV) focar o campo abria o teclado na hora e o teclado prendia o
- * D-pad, sem como descer para o resto da tela. Ali o campo vira um "botão": ↑/↓ passam por ele, OK abre
- * a edição (e o teclado) e ✓ do teclado ou Voltar encerram, devolvendo o foco ao campo. No toque, igual.
- */
-@Composable
-private fun NameField(value: String, onChange: (String) -> Unit) {
-    val dpad = rememberAdaptiveLayoutInfo().isTv
-    var fieldFocused by remember { mutableStateOf(false) }
-    var boxFocused by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    val box = remember { FocusRequester() }
-    val field = remember { FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    LaunchedEffect(editing) { if (editing) runCatching { field.requestFocus() } }
-    fun stopEditing() {
-        editing = false
-        runCatching { box.requestFocus() }
-    }
-    val highlighted = fieldFocused || boxFocused
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .then(
-                if (dpad) Modifier
-                    .focusRequester(box)
-                    .onFocusChanged { boxFocused = it.isFocused }
-                    .onKeyEvent { e ->
-                        val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                        if (ok && !editing && e.type == KeyEventType.KeyDown) { editing = true; true } else false
-                    }
-                    .focusable()
-                else Modifier
-            )
-            .clip(BrandShapes.Field)
-            .background(BrandColors.Surface)
-            .border(if (highlighted) 1.5.dp else 1.dp, if (highlighted) BrandColors.Accent else BrandColors.BorderSubtle, BrandShapes.Field)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text("Nome do perfil", style = NbrType.BodyLarge.copy(fontSize = 16.sp), color = BrandColors.TextMuted)
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = NbrType.BodyLarge.copy(fontSize = 16.sp, color = ProfileText),
-                cursorBrush = SolidColor(BrandColors.Accent),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
-                ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                    if (dpad) stopEditing() else focusManager.clearFocus()
-                }),
-                modifier = Modifier.fillMaxWidth()
-                    .focusRequester(field)
-                    // Controle remoto: só recebe foco em edição (senão o D-pad cairia nele e abriria o teclado).
-                    .focusProperties { canFocus = !dpad || editing }
-                    .onFocusChanged {
-                        fieldFocused = it.isFocused
-                        if (!it.isFocused && editing) editing = false
-                    }
-                    // Numa linha só ↑/↓ não servem dentro do campo: saem para o item de cima/de baixo.
-                    // Voltar (teclado já fechado) encerra a edição em vez de sair da tela.
-                    .onPreviewKeyEvent { e ->
-                        if (dpad && editing && e.key == Key.Back) {
-                            if (e.type == KeyEventType.KeyUp) stopEditing()
-                            return@onPreviewKeyEvent true
-                        }
-                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (e.key) {
-                            Key.DirectionDown -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
-                            Key.DirectionUp -> focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
-                            else -> false
-                        }
-                    }
-            )
-        }
-        Text("${value.length}/${ProfileRules.MAX_NAME}", style = NbrType.Caption, color = BrandColors.TextMuted)
     }
 }
 
@@ -841,6 +772,9 @@ private fun SwitcherPanel(
     onPick: (Profile) -> Unit,
     onAdd: () -> Unit,
     onManage: () -> Unit,
+    hasUnreadNotifications: Boolean,
+    onNotifications: (() -> Unit)?,
+    onRequests: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val first = remember { FocusRequester() }
@@ -854,7 +788,8 @@ private fun SwitcherPanel(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(BrandShapes.Sheet).background(BrandColors.Surface)
                 .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp)
         }
-        Column(panel.clickable(enabled = false) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Rola: na TV 1080p (540 dp de altura) as ações do fim ("Avisos") não cabem e o foco as traz à vista.
+        Column(panel.clickable(enabled = false) {}.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!tv) Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(40.dp).height(4.dp).clip(BrandShapes.Pill).background(Color(0x40FFFFFF)))
             }
@@ -891,12 +826,14 @@ private fun SwitcherPanel(
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(BrandColors.BorderSubtle))
             if (profiles.size < ProfileRules.MAX_PROFILES) SwitcherAction(NbrIcons.Plus, "Adicionar perfil", onAdd)
             SwitcherAction(NbrIcons.Pencil, "Gerenciar perfis", onManage)
+            if (onRequests != null) SwitcherAction(NbrIcons.MessageSquarePlus, "Pedidos", onRequests)
+            if (onNotifications != null) SwitcherAction(NbrIcons.Bell, "Avisos", onNotifications, dot = hasUnreadNotifications)
         }
     }
 }
 
 @Composable
-private fun SwitcherAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun SwitcherAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, dot: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -909,8 +846,11 @@ private fun SwitcherAction(icon: androidx.compose.ui.graphics.vector.ImageVector
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(BrandColors.Fill), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = BrandColors.TextSecondary, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(44.dp)) {
+            Box(Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)).background(BrandColors.Fill), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = BrandColors.TextSecondary, modifier = Modifier.size(20.dp))
+            }
+            if (dot) UnreadDot(Modifier.align(Alignment.TopEnd))
         }
         Text(label, style = NbrType.ItemTitle, color = ProfileText, modifier = Modifier.weight(1f))
         Icon(NbrIcons.ChevronRight, contentDescription = null, tint = BrandColors.TextMuted, modifier = Modifier.size(16.dp))

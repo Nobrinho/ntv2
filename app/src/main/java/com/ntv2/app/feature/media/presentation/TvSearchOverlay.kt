@@ -103,6 +103,8 @@ internal fun TvSearchOverlay(
     // todos os itens que já o tinham lido a cada resultado novo.
     val keyRequesters = remember { HashMap<String, FocusRequester>() }
     val resultRequesters = remember { HashMap<String, FocusRequester>() }
+    // "Pedir este título" do vazio: sem resultado, → do teclado vai para ele.
+    val emptyActionRequester = remember { FocusRequester() }
     fun keyRequester(id: String) = keyRequesters.getOrPut(id) { FocusRequester() }
     fun resultRequester(id: String) = resultRequesters.getOrPut(id) { FocusRequester() }
 
@@ -123,6 +125,14 @@ internal fun TvSearchOverlay(
     fun focusKeyboard() {
         runCatching { keyRequester(lastKeyId).requestFocus() }
             .onFailure { runCatching { keyRequester(firstKeyId).requestFocus() } }
+    }
+
+    // Voltou de uma tela por cima (ex.: pedidos): o foco foi solto; devolve ao teclado.
+    val restoreSignal = com.ntv2.app.core.ui.LocalFocusRestoreSignal.current
+    LaunchedEffect(restoreSignal) {
+        if (restoreSignal == 0) return@LaunchedEffect
+        withFrameNanos { }
+        focusKeyboard()
     }
 
     fun focusResult(index: Int) {
@@ -302,6 +312,7 @@ internal fun TvSearchOverlay(
                 val enterResultsOnRight = Modifier.onPreviewKeyEvent { e ->
                     if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) {
                         if (currentCells.isNotEmpty()) focusResult(lastResultIndex)
+                        else runCatching { emptyActionRequester.requestFocus() }
                         true
                     } else false
                 }
@@ -476,6 +487,11 @@ internal fun TvSearchOverlay(
                 onSeriesSelect = onSeriesSelect,
                 showCovers = showCovers,
                 columns = gridColumns,
+                emptyActionModifier = Modifier
+                    .focusRequester(emptyActionRequester)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { focusKeyboard(); true } else false
+                    },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

@@ -86,6 +86,10 @@ internal fun LibraryHeader(
                     .padding(3.dp)
             ) {
                 com.ntv2.app.feature.profiles.presentation.ProfileAvatar(profile = profile, size = 34.dp)
+                // Aviso não lido na conta: bolinha no canto, sem número (o avatar não se mexe).
+                if (profiles.hasUnreadNotifications) {
+                    com.ntv2.app.feature.profiles.presentation.UnreadDot(Modifier.align(Alignment.TopEnd))
+                }
             }
         }
     }

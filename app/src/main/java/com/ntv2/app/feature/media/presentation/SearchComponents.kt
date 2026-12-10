@@ -312,10 +312,18 @@ internal fun SearchListFooter(loadingMore: Boolean, hasMore: Boolean) {
 
 /**
  * Busca sem resultado (54): círculo de busca (accent@12% + contorno accent@33%) com `SearchX`,
- * título 22/700 com o termo e dica 14/400 text-2. Sem o "Pedir este título" (função nova).
+ * título 22/700 com o termo e dica 14/400 text-2. Com o termo, "Pedir este título" abre os pedidos
+ * (fora do perfil infantil e só com backend).
  */
 @Composable
-internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: Boolean = false, failed: Boolean = false) {
+internal fun SearchEmptyPanel(
+    query: String,
+    modifier: Modifier = Modifier,
+    tv: Boolean = false,
+    failed: Boolean = false,
+    /** Foco/D-pad do "Pedir este título" (a TV leva o foco até ele). */
+    actionModifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = if (tv) 16.dp else 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -349,6 +357,13 @@ internal fun SearchEmptyPanel(query: String, modifier: Modifier = Modifier, tv: 
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 342.dp)
         )
+        val profiles = com.ntv2.app.core.profiles.LocalProfileActions.current
+        val openRequests = profiles.openRequests
+        if (!failed && query.isNotBlank() && openRequests != null && profiles.current?.kids != true) {
+            com.ntv2.app.core.ui.BrandButton(onClick = { openRequests(query.trim()) }, modifier = actionModifier) {
+                com.ntv2.app.core.ui.BrandButtonLabel("Pedir este título")
+            }
+        }
     }
 }
 

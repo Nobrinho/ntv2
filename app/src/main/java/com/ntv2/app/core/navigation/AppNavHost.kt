@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import com.ntv2.app.feature.auth.domain.model.AuthState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -207,6 +208,26 @@ fun AppNavHost(
   // Biblioteca de cada execução quando há mais de um perfil; troca rápida pelo topo e Configurações.
   val profileStore = remember(appContainer) { appContainer.profileStore }
   var profileScreen by remember { mutableStateOf<com.ntv2.app.feature.profiles.presentation.ProfileScreen?>(null) }
+  // Caixa de avisos da conta: atualiza ao voltar para o app e a cada 15 min com ele aberto; bolinha no perfil.
+  val notificationsRepo = appContainer.notificationsRepository
+  val notificationsState by (notificationsRepo?.state
+      ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.ntv2.app.core.backend.notifications.NotificationsState()) })
+      .collectAsStateWithLifecycle()
+  var showNotifications by rememberSaveable { mutableStateOf(false) }
+  // Pedidos de mídia: aberto pelo perfil (sem texto) ou pela busca sem resultado (com o texto buscado).
+  val requestsRepo = appContainer.requestsRepository
+  var requestsQuery by rememberSaveable { mutableStateOf<String?>(null) }
+  var showRequests by rememberSaveable { mutableStateOf(false) }
+  val notifLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(notificationsRepo) {
+      val repo = notificationsRepo ?: return@LaunchedEffect
+      notifLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+          while (true) {
+              runCatching { repo.refresh() }.onFailure { android.util.Log.w("NtvAvisos", "avisos: ${it.message}") }
+              kotlinx.coroutines.delay(15 * 60_000L)
+          }
+      }
+  }
   var profilePickedThisRun by rememberSaveable { mutableStateOf(false) }
   val activeProfileId by profileStore.activeId.collectAsStateWithLifecycle()
   val profileList by profileStore.profiles.collectAsStateWithLifecycle()
@@ -219,11 +240,13 @@ fun AppNavHost(
           }
       }
   }
-  val profileActions = remember(activeProfileId, profileList) {
+  val profileActions = remember(activeProfileId, profileList, notificationsState.unread) {
       com.ntv2.app.core.profiles.ProfileActions(
           current = profileList.firstOrNull { it.id == activeProfileId } ?: profileList.firstOrNull(),
           openSwitcher = { profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Switcher },
-          openManage = { profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Manage }
+          openManage = { profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Manage },
+          hasUnreadNotifications = notificationsState.unread,
+          openRequests = if (requestsRepo == null) null else { q -> requestsQuery = q; showRequests = true }
       )
   }
 
@@ -603,11 +626,33 @@ fun AppNavHost(
             .onFocusChanged { profileHasFocus = it.hasFocus },
         onExitRequest = { showExitDialog = true },
         trapFocus = !globalDialogOpen,
+        hasUnreadNotifications = notificationsState.unread,
+        onOpenNotifications = if (notificationsRepo == null) null else {
+            { profileScreen = null; showNotifications = true }
+        },
+        onOpenRequests = if (requestsRepo == null) null else {
+            { profileScreen = null; requestsQuery = null; showRequests = true }
+        },
         onNavigate = { next ->
             profileScreen = next
             if (next == null) focusRestoreSignal++
         }
     )
+    }
+    if (showRequests && requestsRepo != null) {
+        com.ntv2.app.feature.requests.presentation.RequestsOverlay(
+            repo = requestsRepo,
+            initialQuery = requestsQuery,
+            onClose = { showRequests = false; focusRestoreSignal++ }
+        )
+    }
+    if (showNotifications && notificationsRepo != null) {
+        com.ntv2.app.feature.profiles.presentation.NotificationsOverlay(
+            items = notificationsState.items,
+            // Atualiza ao abrir (pode ter chegado algo) e marca tudo como lido: a bolinha apaga.
+            onOpened = { runCatching { notificationsRepo.refresh() }; runCatching { notificationsRepo.markAllRead() } },
+            onClose = { showNotifications = false; focusRestoreSignal++ }
+        )
     }
 
     // Aparelho bloqueado pelo administrador (403 BLOCKED): avisa uma vez por execução. Os detalhes e o

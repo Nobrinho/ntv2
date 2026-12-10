@@ -179,7 +179,9 @@ internal fun SearchResultsList(
     series: List<com.ntv2.app.feature.media.domain.SeriesSummary> = emptyList(),
     onSeriesSelect: (com.ntv2.app.feature.media.domain.SeriesSummary) -> Unit = {},
     showCovers: Boolean = true,
-    columns: Int = 3
+    columns: Int = 3,
+    /** Repassado ao botão do vazio ("Pedir este título"). */
+    emptyActionModifier: Modifier = Modifier
 ) {
     val visibleResults = remember(query, searchInProgress, results) {
         if (query.isBlank() || searchInProgress) emptyList() else results
@@ -239,7 +241,7 @@ internal fun SearchResultsList(
             }
         } else if (totalCovers == 0 && query.isNotBlank()) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                SearchEmptyPanel(query = query, tv = true, failed = searchFailed)
+                SearchEmptyPanel(query = query, tv = true, failed = searchFailed, actionModifier = emptyActionModifier)
             }
         }
     }

@@ -539,6 +539,7 @@ fun AppNavHost(
                 syncRunner = appContainer.syncRunner,
                 premium = appContainer.premiumRepository,
                 account = appContainer.accountRepository
+                telegramLink = appContainer.telegramLinkRepository,
             )
         }
 

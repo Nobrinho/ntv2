@@ -121,6 +121,7 @@ fun SettingsScreen(
     runConnectionTest: (() -> kotlinx.coroutines.flow.Flow<com.ntv2.app.core.network.ConnectionReport>)? = null,
     // Vincular aparelhos (null = backend desligado: o item não aparece).
     deviceLink: com.ntv2.app.core.backend.link.DeviceLinkRepository? = null,
+    telegramLink: com.ntv2.app.core.backend.link.TelegramLinkRepository? = null,
     // Estado do sync e "Sincronizar agora" (dentro de Conectar aparelhos).
     syncRunner: com.ntv2.app.core.backend.sync.SyncRunner? = null,
     // NBR Play Premium por Pix (null = backend desligado: o item não aparece).
@@ -417,6 +418,7 @@ fun SettingsScreen(
         if (showDeviceLink && deviceLink != null) {
             DeviceLinkOverlay(
                 repository = deviceLink,
+                telegramLink = telegramLink,
                 isTv = adaptive.useTvLayout,
                 // Só TV de verdade (controle remoto): tablet deitado usa o layout de TV, mas digita por toque.
                 useKeypad = adaptive.isTv,

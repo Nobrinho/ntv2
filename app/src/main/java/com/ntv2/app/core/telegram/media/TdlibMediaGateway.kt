@@ -101,6 +101,9 @@ interface TdlibMediaGateway {
      * continua recebendo). true se o Telegram confirmou o envio.
      */
     suspend fun sendDirectMessage(username: String, text: String): Boolean = false
+
+    /** "/start <parameter>" ao bot, sem a pessoa tocar em nada; a conversa some depois. */
+    suspend fun sendBotStart(botUsername: String, parameter: String): Boolean = false
 }
 
 class FakeTdlibMediaGateway : TdlibMediaGateway {

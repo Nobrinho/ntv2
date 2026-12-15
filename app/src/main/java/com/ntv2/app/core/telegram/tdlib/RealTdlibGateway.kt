@@ -746,6 +746,20 @@ class RealTdlibGateway(
         val hadHistory = chat.lastMessage != null
         val content = TdApi.InputMessageText(TdApi.FormattedText(text, emptyArray()), null, false)
         val sent = send(TdApi.SendMessage(chat.id, null, null, null, null, content)) as? TdApi.Message ?: return false
+        return deliverAndHide(chat.id, sent, hadHistory)
+    }
+
+    override suspend fun sendBotStart(botUsername: String, parameter: String): Boolean {
+        ensureConfigured()
+        val chat = send(TdApi.SearchPublicChat(botUsername.removePrefix("@"))) as? TdApi.Chat ?: return false
+        val botUserId = (chat.type as? TdApi.ChatTypePrivate)?.userId ?: return false
+        val hadHistory = chat.lastMessage != null
+        val sent = send(TdApi.SendBotStartMessage(botUserId, chat.id, parameter)) as? TdApi.Message ?: return false
+        return deliverAndHide(chat.id, sent, hadHistory)
+    }
+
+    /** Espera o servidor confirmar o envio e tira a mensagem (e a conversa nova) da lista da pessoa. */
+    private suspend fun deliverAndHide(chatId: Long, sent: TdApi.Message, hadHistory: Boolean): Boolean {
         val done = kotlinx.coroutines.CompletableDeferred<Long?>()
         pendingSends[sent.id] = done
         // A confirmação pode ter chegado antes do registro acima: nesse caso a mensagem já não é "pendente".
@@ -754,9 +768,9 @@ class RealTdlibGateway(
         pendingSends.remove(sent.id)
         if (finalId == null) return false
         // Some só para o usuário (revoke=false): não polui a lista de conversas dele.
-        runCatching { send(TdApi.DeleteMessages(chat.id, longArrayOf(finalId), false)) }
-        // Conversa criada só para o reporte: tira da lista (não mexe se já existia histórico).
-        if (!hadHistory) runCatching { send(TdApi.DeleteChatHistory(chat.id, true, false)) }
+        runCatching { send(TdApi.DeleteMessages(chatId, longArrayOf(finalId), false)) }
+        // Conversa criada só para isso: tira da lista (não mexe se já existia histórico).
+        if (!hadHistory) runCatching { send(TdApi.DeleteChatHistory(chatId, true, false)) }
         return true
     }
 

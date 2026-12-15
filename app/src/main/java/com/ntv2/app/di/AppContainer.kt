@@ -2,6 +2,8 @@ package com.ntv2.app.di
 
 import android.content.Context
 import kotlinx.coroutines.launch
+import com.ntv2.app.core.backend.link.loadTelegramLinkMark
+import com.ntv2.app.core.backend.link.saveTelegramLinkMark
 import com.ntv2.app.core.database.AppDatabase
 import com.ntv2.app.core.player.PlaybackCoordinator
 import com.ntv2.app.core.player.controller.DefaultPlaybackController
@@ -126,6 +128,8 @@ interface AppContainer {
 
     /** Vincular aparelhos por código; null com o backend desligado. */
     val deviceLinkRepository: com.ntv2.app.core.backend.link.DeviceLinkRepository?
+    /** Conta ligada ao usuário do Telegram; null com o backend desligado. */
+    val telegramLinkRepository: com.ntv2.app.core.backend.link.TelegramLinkRepository?
     /** "Minha conta" (identificador, bloqueio, denúncias, apagar meus dados); null = backend desligado. */
     val accountRepository: com.ntv2.app.core.backend.account.AccountRepository?
     /** Caixa de avisos da conta (bolinha no perfil); null = backend desligado. */
@@ -538,6 +542,22 @@ class DefaultAppContainer(
                 syncRunner?.requestFullNext()
                 personalizationSync?.requestNow()
             }
+        )
+    }
+
+    override val telegramLinkRepository: com.ntv2.app.core.backend.link.TelegramLinkRepository? by lazy {
+        if (!backendClient.config.enabled) return@lazy null
+        com.ntv2.app.core.backend.link.TelegramLinkRepository(
+            client = backendClient,
+            session = backendSession,
+            botUsername = { remoteConfigRepository.config.value.telegramLinkBot },
+            sendBotStart = { bot, parameter -> tdlibMediaGateway.sendBotStart(bot, parameter) },
+            onAccountChanged = {
+                syncRunner?.requestFullNext()
+                personalizationSync?.requestNow()
+            },
+            loadMark = { appContext.loadTelegramLinkMark() },
+            saveMark = { appContext.saveTelegramLinkMark(it) }
         )
     }
 

@@ -27,7 +27,9 @@ data class RemoteConfig(
     /** Liga/desliga recursos (`remote_search`, `sync`, `telemetry`...). Ausente = padrão do chamador. */
     val flags: Map<String, Boolean> = emptyMap(),
     /** Modelo do aparelho → política de decodificador (ex.: `AFTKM` → `software_fallback`). Uso futuro. */
-    val decoderOverrides: Map<String, String> = emptyMap()
+    val decoderOverrides: Map<String, String> = emptyMap(),
+    /** @ do bot de login (vínculo da conta com o Telegram). Ausente = não liga. */
+    val telegramLinkBot: String? = null
 ) {
     fun flag(name: String, default: Boolean = true): Boolean = flags[name] ?: default
 
@@ -71,7 +73,10 @@ data class RemoteConfig(
                     buildMap {
                         obj.keys().forEach { k -> (obj.opt(k) as? String)?.let { put(k, it) } }
                     }
-                } ?: defaults.decoderOverrides
+                } ?: defaults.decoderOverrides,
+                telegramLinkBot = (values["telegram_link_bot"] as? String)
+                    ?.trim()?.removePrefix("@")?.takeIf { it.isNotBlank() }
+                    ?: defaults.telegramLinkBot
             )
         }
     }

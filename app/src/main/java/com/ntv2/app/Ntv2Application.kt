@@ -8,6 +8,8 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.ntv2.app.di.AppContainer
 import com.ntv2.app.di.DefaultAppContainer
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -47,11 +49,29 @@ class Ntv2Application : Application(), ImageLoaderFactory {
                     appContainer.searchIndexRepository.invalidate()
                 }
             }
+            startTelegramLink(scope)
             telemetry.start(scope)
             telemetry.log(com.ntv2.app.core.backend.telemetry.TelemetryEvents.APP_OPEN, emptyMap())
             // Dá tempo ao TDLib de conectar: a fila pode precisar do fallback por DM.
             kotlinx.coroutines.delay(REPORT_QUEUE_DELAY_MS)
             runCatching { appContainer.mediaReporter.flushPending() }
+        }
+    }
+
+    /**
+     * A cada login no Telegram (uma vez por usuário), liga a conta do aparelho a esse usuário.
+     * Falha (sem rede, bot fora) tenta de novo no próximo login ou na próxima abertura.
+     */
+    private fun startTelegramLink(scope: kotlinx.coroutines.CoroutineScope) {
+        val link = appContainer.telegramLinkRepository ?: return
+        scope.launch {
+            appContainer.tdlibAuthGateway.authorizationState
+                .mapNotNull { (it as? com.ntv2.app.core.telegram.auth.TdAuthorizationState.Ready)?.userId }
+                .distinctUntilChanged()
+                .collect { telegramUserId ->
+                    val result = runCatching { link.ensureLinked(telegramUserId) }
+                    android.util.Log.i("NtvLink", "vínculo com o Telegram: ${result.getOrNull() ?: result.exceptionOrNull()?.message}")
+                }
         }
     }
 

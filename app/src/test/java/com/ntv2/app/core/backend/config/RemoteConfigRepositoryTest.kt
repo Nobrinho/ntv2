@@ -41,6 +41,12 @@ class RemoteConfigRepositoryTest {
     }
 
     @Test
+    fun `parse le o bot de login sem arroba`() {
+        assertEquals("nbrLoginBot", RemoteConfig.parse("""[{"key":"telegram_link_bot","value":" @nbrLoginBot "}]""").telegramLinkBot)
+        assertEquals(null, RemoteConfig.parse("""[{"key":"telegram_link_bot","value":""}]""").telegramLinkBot)
+    }
+
+    @Test
     fun `parse mantem o padrao para chave ausente ou com tipo errado`() {
         val config = RemoteConfig.parse(
             """[{"key":"min_version_code","value":"abc"},{"key":"report_recipient","value":""},{"key":"flags","value":[1]}]"""

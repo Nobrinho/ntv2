@@ -86,6 +86,8 @@ internal fun DeviceLinkOverlay(
     repository: DeviceLinkRepository,
     isTv: Boolean,
     onClose: () -> Unit,
+    // Conta ligada ao Telegram: aparelhos com o mesmo Telegram ficam juntos (null = sem backend).
+    telegramLink: com.ntv2.app.core.backend.link.TelegramLinkRepository? = null,
     // TV com controle remoto: o código é digitado num teclado próprio, sem abrir o teclado do sistema.
     useKeypad: Boolean = false,
     // Estado do sync e "Sincronizar agora" (null = sem backend).
@@ -101,6 +103,7 @@ internal fun DeviceLinkOverlay(
         when (mode) {
             LinkMode.MENU -> LinkMenu(
                 repository = repository,
+                telegramLink = telegramLink,
                 isTv = isTv,
                 syncRunner = syncRunner,
                 onShowCode = { mode = LinkMode.SHOW_CODE },
@@ -136,6 +139,7 @@ internal fun DeviceLinkOverlay(
 @Composable
 private fun LinkMenu(
     repository: DeviceLinkRepository,
+    telegramLink: com.ntv2.app.core.backend.link.TelegramLinkRepository?,
     isTv: Boolean,
     syncRunner: SyncRunner?,
     onShowCode: () -> Unit,
@@ -148,12 +152,15 @@ private fun LinkMenu(
     var reload by remember { mutableIntStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    // Ligado ao Telegram, "Desconectar" seria desfeito na próxima abertura (o vínculo junta de novo).
+    var telegramLinked by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     val leaveFocus = remember { FocusRequester() }
 
     LaunchedEffect(reload) {
         loadFailed = false
         devices = runCatching { repository.devices() }.onFailure { loadFailed = true }.getOrNull()
+        telegramLinked = telegramLink?.let { runCatching { it.status().linked }.getOrNull() } ?: false
     }
     // Também depois de carregar a lista (a coluna cresce e o foco não pode se perder).
     LaunchedEffect(devices) {
@@ -202,7 +209,10 @@ private fun LinkMenu(
         show(bw(isTv), false)
     }
     if (linked && syncRunner != null) SyncNow(syncRunner, isTv)
-    if (linked) {
+    if (linked && telegramLinked) {
+        SettingsNotice(NbrIcons.Info, BrandColors.TextSecondary,
+            "Aparelhos com o mesmo Telegram ficam sempre na mesma conta.", tv = isTv)
+    } else if (linked) {
         if (!confirmLeave) {
             TestButton(icon = NbrIcons.Unlink, label = "Desconectar este aparelho",
                 modifier = bw(isTv).focusRequester(leaveFocus),

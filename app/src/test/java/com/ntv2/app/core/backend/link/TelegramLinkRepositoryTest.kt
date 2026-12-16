@@ -24,11 +24,13 @@ class TelegramLinkRepositoryTest {
         private val idsAfterStart: String? = null
     ) : HttpTransport {
         val paths = mutableListOf<String>()
+        val startBodies = mutableListOf<String>()
         private var statusCalls = 0
         private var started = false
         override fun execute(request: BackendRequest): BackendResponse {
             val path = request.url.substringAfter("54321")
             paths += path
+            if (path.endsWith("/rpc/telegram_link_start")) startBodies += request.body.orEmpty()
             return when {
                 path.startsWith("/auth/v1/signup") ->
                     BackendResponse(200, """{"access_token":"t1","refresh_token":"r1","expires_in":3600,"user":{"id":"u1"}}""")
@@ -60,7 +62,7 @@ class TelegramLinkRepositoryTest {
         val client = SupabaseClient(BackendConfig("http://local:54321", "anon"), server)
         return TelegramLinkRepository(
             client, BackendSession(client, MemoryTokens()), { bot },
-            sendBotStart = { b, p -> sent += b to p; sendOk },
+            sendBotStart = { b, p -> sent += b to p; sendOk }, deviceName = { "TV · AFTKM" },
             onAccountChanged = { changes += "sync" },
             loadMark = { mark }, saveMark = { mark = it }, now = { clock },
             pollIntervalMs = 1, pollAttempts = 3
@@ -77,7 +79,9 @@ class TelegramLinkRepositoryTest {
 
     @Test
     fun `manda o codigo ao bot e espera o webhook`() = runTest {
-        val s = repo(FakeServer(linkedAfter = 2)).ensureLinked(TG)
+        val server = FakeServer(linkedAfter = 2)
+        val s = repo(server).ensureLinked(TG)
+        assertEquals(listOf("""{"device_name":"TV · AFTKM"}"""), server.startBodies)
         assertEquals("ana", s?.username)
         assertEquals(listOf("nbrLoginBot" to "0123456789abcdef0123456789abcdef"), sent)
         assertEquals(listOf("sync"), changes)

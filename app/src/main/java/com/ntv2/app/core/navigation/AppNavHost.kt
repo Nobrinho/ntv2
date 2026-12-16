@@ -208,12 +208,14 @@ fun AppNavHost(
   // Biblioteca de cada execução quando há mais de um perfil; troca rápida pelo topo e Configurações.
   val profileStore = remember(appContainer) { appContainer.profileStore }
   var profileScreen by remember { mutableStateOf<com.ntv2.app.feature.profiles.presentation.ProfileScreen?>(null) }
-  // Caixa de avisos da conta: atualiza ao voltar para o app e a cada 15 min com ele aberto; bolinha no perfil.
+  // Caixa de avisos da conta: atualiza ao voltar para o app e a cada 5 min com ele aberto; bolinha no perfil.
   val notificationsRepo = appContainer.notificationsRepository
   val notificationsState by (notificationsRepo?.state
       ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.ntv2.app.core.backend.notifications.NotificationsState()) })
       .collectAsStateWithLifecycle()
   var showNotifications by rememberSaveable { mutableStateOf(false) }
+  // Aviso tocado com título (m_/s_): a Biblioteca abre os Detalhes e zera o pedido.
+  val pendingOpenNtvId = remember { kotlinx.coroutines.flow.MutableStateFlow<String?>(null) }
   // Pedidos de mídia: aberto pelo perfil (sem texto) ou pela busca sem resultado (com o texto buscado).
   val requestsRepo = appContainer.requestsRepository
   var requestsQuery by rememberSaveable { mutableStateOf<String?>(null) }
@@ -224,7 +226,7 @@ fun AppNavHost(
       notifLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
           while (true) {
               runCatching { repo.refresh() }.onFailure { android.util.Log.w("NtvAvisos", "avisos: ${it.message}") }
-              kotlinx.coroutines.delay(15 * 60_000L)
+              kotlinx.coroutines.delay(5 * 60_000L)
           }
       }
   }
@@ -424,6 +426,7 @@ fun AppNavHost(
                 onSearchRequestConsumed = { openSearchRequest = 0 },
                 refreshRequest = refreshLibraryRequest,
                 onRefreshRequestConsumed = { refreshLibraryRequest = 0 },
+                openTitleRequest = pendingOpenNtvId,
                 lowRamPlaybackWarnings = lowRamDevice,
                 onOpenSettings = { navController.navigate(RoutePath.SETTINGS) { launchSingleTop = true } },
                 onOpenPlaybackPlaceholder = { mediaId, fileId, title, channelName, durationSeconds, fileName, thumbnailPath ->
@@ -536,10 +539,10 @@ fun AppNavHost(
                     ).run()
                 },
                 deviceLink = appContainer.deviceLinkRepository,
+                telegramLink = appContainer.telegramLinkRepository,
                 syncRunner = appContainer.syncRunner,
                 premium = appContainer.premiumRepository,
                 account = appContainer.accountRepository
-                telegramLink = appContainer.telegramLinkRepository,
             )
         }
 
@@ -652,7 +655,19 @@ fun AppNavHost(
             items = notificationsState.items,
             // Atualiza ao abrir (pode ter chegado algo) e marca tudo como lido: a bolinha apaga.
             onOpened = { runCatching { notificationsRepo.refresh() }; runCatching { notificationsRepo.markAllRead() } },
-            onClose = { showNotifications = false; focusRestoreSignal++ }
+            onClose = { showNotifications = false; focusRestoreSignal++ },
+            // Fecha os Avisos (o foco volta à grade) e a Biblioteca abre o título por cima, com o foco nele.
+            onOpenTitle = { ntvId ->
+                showNotifications = false
+                focusRestoreSignal++
+                pendingOpenNtvId.value = ntvId
+                if (currentRoute != RoutePath.MEDIA_LIBRARY) {
+                    navController.navigate(RoutePath.MEDIA_LIBRARY) {
+                        popUpTo(RoutePath.MEDIA_LIBRARY) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            }
         )
     }
 

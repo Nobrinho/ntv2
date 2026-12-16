@@ -133,7 +133,9 @@ internal fun StreamingControlsOverlay(
     onCast: (() -> Unit)? = null,
     castActive: Boolean = false,
     onOpenNetwork: (() -> Unit)? = null,
-    connectionReady: Boolean = true
+    connectionReady: Boolean = true,
+    /** Série com próximo episódio: substitui o botão +10s. */
+    onNextEpisode: (() -> Unit)? = null
 ) {
     if (compact) {
         PortraitControlsOverlay(
@@ -199,7 +201,8 @@ internal fun StreamingControlsOverlay(
         onCast = onCast,
         castActive = castActive,
         onOpenNetwork = onOpenNetwork,
-        connectionReady = connectionReady
+        connectionReady = connectionReady,
+        onNextEpisode = onNextEpisode
     )
 }
 
@@ -236,7 +239,8 @@ internal fun LandscapeControlsOverlay(
     onCast: (() -> Unit)? = null,
     castActive: Boolean = false,
     onOpenNetwork: (() -> Unit)? = null,
-    connectionReady: Boolean = true
+    connectionReady: Boolean = true,
+    onNextEpisode: (() -> Unit)? = null
 ) {
     // Protótipo: celular 21 (Py3N1, paisagem 844×390) e TV 11 (IwV7b).
     // Amarração de foco para o dpad da TV: barra superior <-> linha do tempo <-> botões de baixo,
@@ -393,7 +397,13 @@ internal fun LandscapeControlsOverlay(
                     iconSize = 38.dp,
                     onClick = { onToggle(); onInteract() }
                 )
-                PlayerIconButton(
+                if (onNextEpisode != null) PlayerIconButton(
+                    NbrIcons.SkipForward,
+                    "Próximo episódio",
+                    { onNextEpisode() },
+                    iconSize = 36.dp,
+                    touchSize = 56.dp
+                ) else PlayerIconButton(
                     NbrIcons.RotateCw,
                     "Avançar 10 segundos",
                     { onSeek(DPAD_SEEK_MS); onInteract() },
@@ -470,7 +480,11 @@ internal fun LandscapeControlsOverlay(
                         primary = true,
                         modifier = Modifier.focusRequester(playFocus).then(upToScrubber)
                     )
-                    PlayerPillButton(
+                    if (onNextEpisode != null) PlayerPillButton(
+                        NbrIcons.SkipForward, "Próximo", "Próximo episódio",
+                        { onNextEpisode() },
+                        modifier = upToScrubber
+                    ) else PlayerPillButton(
                         NbrIcons.RotateCw, "+10s", "Avançar 10 segundos",
                         { onSeek(DPAD_SEEK_MS); onInteract() },
                         modifier = upToScrubber

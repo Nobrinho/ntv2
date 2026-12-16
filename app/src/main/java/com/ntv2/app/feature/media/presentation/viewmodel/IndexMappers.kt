@@ -42,6 +42,16 @@ internal fun com.ntv2.app.feature.media.data.index.IndexEpisode.toSummary(
     channelTitle: String,
     series: com.ntv2.app.feature.media.data.index.IndexSeries,
     seasonPoster: String? = series.seasonInfo[seasonNumber]?.posterUrl
+): MediaItemSummary {
+    com.ntv2.app.feature.media.domain.SkipTimes.put("${channelId}_$videoMessageId", skip)
+    return toSummaryInternal(channelId, channelTitle, series, seasonPoster)
+}
+
+private fun com.ntv2.app.feature.media.data.index.IndexEpisode.toSummaryInternal(
+    channelId: Long,
+    channelTitle: String,
+    series: com.ntv2.app.feature.media.data.index.IndexSeries,
+    seasonPoster: String?
 ): MediaItemSummary = MediaItemSummary(
     mediaId = "${channelId}_$videoMessageId",
     channelId = channelId,

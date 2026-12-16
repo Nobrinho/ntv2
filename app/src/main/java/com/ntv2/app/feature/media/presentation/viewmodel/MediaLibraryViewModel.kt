@@ -1841,6 +1841,14 @@ class MediaLibraryViewModel(
         else -> null
     }
 
+    /** mediaId do card do filme [tmdbId] no canal ativo (mesma conversão da grade única); null = fora do índice. */
+    suspend fun movieMediaId(tmdbId: Long): String? {
+        val idx = searchIndexRepository ?: return null
+        val channelId = _uiState.value.activeChannelId ?: return null
+        val movie = runCatching { idx.allMovies(channelId) }.getOrNull()?.firstOrNull { it.tmdbId == tmdbId } ?: return null
+        return movie.toSummary(channelId, "").mediaId
+    }
+
     /** Itens da Minha lista/Histórico podem não estar na grade carregada (cache de detalhes vazio):
      *  busca os metadados no índice local antes de abrir os Detalhes. */
     suspend fun ensureDetails(media: MediaCardUi) {

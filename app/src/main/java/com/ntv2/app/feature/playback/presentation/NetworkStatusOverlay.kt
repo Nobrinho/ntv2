@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,8 @@ import com.ntv2.app.core.multipart.PartStatus
 import com.ntv2.app.core.multipart.PartsSnapshot
 import com.ntv2.app.core.player.MediaTracksInfo
 import com.ntv2.app.core.player.PlaybackState
+import com.ntv2.app.core.ui.BrandColors
+import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
 
 /**
@@ -60,7 +64,7 @@ internal fun NetworkStatusOverlay(
 ) {
     BackHandler(enabled = true) { onDismiss() }
 
-    val connectionColor = if (connectionReady) com.ntv2.app.core.ui.BrandColors.Accent else com.ntv2.app.core.ui.BrandColors.Warning
+    val connectionColor = if (connectionReady) BrandColors.Accent else BrandColors.Warning
     val connectionLabel = if (connectionReady) "Conectado" else "Reconectando…"
     val stateLabel = when (playbackState) {
         PlaybackState.Ready -> "Reproduzindo"
@@ -75,7 +79,7 @@ internal fun NetworkStatusOverlay(
         if (expectedBytes != null && expectedBytes > 0L) {
             append(" / ")
             append(formatBytes(expectedBytes))
-            if (percent != null) append(java.util.Locale("pt", "BR").let { String.format(it, "  (%.2f%%)", percent) })
+            if (percent != null) append(" (${percent.toInt()}%)")
         }
     }
 
@@ -92,7 +96,7 @@ internal fun NetworkStatusOverlay(
                 .widthIn(max = 340.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(PlayerPanelBg)
-                .border(1.dp, com.ntv2.app.core.ui.BrandColors.BorderSubtle, RoundedCornerShape(20.dp))
+                .border(1.dp, BrandColors.BorderSubtle, RoundedCornerShape(20.dp))
                 .clickable(onClick = {})
                 .padding(20.dp),
             // Mesmo cartão dos avisos do player (protótipo 24): surface@95%, raio 20, padding 20.
@@ -103,17 +107,19 @@ internal fun NetworkStatusOverlay(
                 Icon(
                     NbrIcons.Info,
                     contentDescription = null,
-                    tint = com.ntv2.app.core.ui.BrandColors.Accent,
+                    tint = BrandColors.Accent,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     "Estado da rede",
-                    color = com.ntv2.app.core.ui.BrandColors.TextPrimary,
-                    style = com.ntv2.app.core.ui.NbrType.Section
+                    color = BrandColors.TextPrimary,
+                    style = NbrType.Section
                 )
             }
 
-            InfoLine("Velocidade", formatSpeed(speedBytesPerSec))
+            // 0 B/s fora do carregamento = download parado de propósito (buffer basta), não falha.
+            val waiting = speedBytesPerSec <= 0L && playbackState != PlaybackState.Buffering && playbackState != PlaybackState.Preparing
+            InfoLine("Velocidade", if (waiting) "em espera" else formatSpeed(speedBytesPerSec))
             if (parts != null) {
                 InfoLine("Partes", "${parts.currentPartNumber} de ${parts.partCount}")
                 InfoLine("Parte atual", "${formatBytes(parts.currentPartDownloaded)} / ${formatBytes(parts.currentPartSize)}")
@@ -122,14 +128,26 @@ internal fun NetworkStatusOverlay(
                 PartsMap(parts)
             } else {
                 InfoLine("Carregado", loadedText)
+                if (percent != null) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(BrandColors.BorderSubtle)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .background(BrandColors.Accent)
+                        )
+                    }
+                }
             }
             // Conexão numa linha só: bolinha + estado · reprodução · buffer.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(connectionColor))
                 Text(
-                    "  $connectionLabel · $stateLabel · buffer ${formatTime(bufferAheadMs)}",
-                    color = com.ntv2.app.core.ui.BrandColors.TextSecondary,
-                    style = com.ntv2.app.core.ui.NbrType.Caption,
+                    "  $connectionLabel · $stateLabel · buffer ${bufferAheadMs / 1000} s",
+                    color = BrandColors.TextSecondary,
+                    style = NbrType.Caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -140,8 +158,8 @@ internal fun NetworkStatusOverlay(
 
             Text(
                 fileName ?: "arquivo #$fileId",
-                color = com.ntv2.app.core.ui.BrandColors.TextMuted,
-                style = com.ntv2.app.core.ui.NbrType.Caption.copy(fontSize = 11.sp),
+                color = BrandColors.TextMuted,
+                style = NbrType.Caption.copy(fontSize = 11.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -153,8 +171,8 @@ internal fun NetworkStatusOverlay(
 @Composable
 private fun InfoBlock(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(label, color = com.ntv2.app.core.ui.BrandColors.TextMuted, style = com.ntv2.app.core.ui.NbrType.Caption.copy(fontSize = 11.sp))
-        Text(value, color = com.ntv2.app.core.ui.BrandColors.TextPrimary, style = com.ntv2.app.core.ui.NbrType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, color = BrandColors.TextMuted, style = NbrType.Caption.copy(fontSize = 11.sp))
+        Text(value, color = BrandColors.TextPrimary, style = NbrType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -165,11 +183,11 @@ private fun InfoLine(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = com.ntv2.app.core.ui.BrandColors.TextSecondary, style = com.ntv2.app.core.ui.NbrType.Caption)
+        Text(label, color = BrandColors.TextSecondary, style = NbrType.Caption)
         Text(
             value,
-            color = com.ntv2.app.core.ui.BrandColors.TextPrimary,
-            style = com.ntv2.app.core.ui.NbrType.Caption,
+            color = BrandColors.TextPrimary,
+            style = NbrType.Caption,
             fontWeight = FontWeight.SemiBold
         )
     }
@@ -185,7 +203,7 @@ internal fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec
  */
 @Composable
 private fun PartsMap(parts: PartsSnapshot) {
-    val accent = com.ntv2.app.core.ui.BrandColors.Accent
+    val accent = BrandColors.Accent
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             parts.groupedCells().forEach { cell ->
@@ -194,7 +212,7 @@ private fun PartsMap(parts: PartsSnapshot) {
                     PartStatus.CURRENT -> Color.White
                     PartStatus.DOWNLOADED -> accent
                     PartStatus.PARTIAL -> accent.copy(alpha = 0.25f + 0.5f * cell.fraction)
-                    PartStatus.PENDING -> com.ntv2.app.core.ui.BrandColors.BorderSubtle
+                    PartStatus.PENDING -> BrandColors.BorderSubtle
                 }
                 Box(
                     modifier = Modifier
@@ -207,8 +225,8 @@ private fun PartsMap(parts: PartsSnapshot) {
         }
         Text(
             "branca = lendo · verde = baixada · apagada = já assistida",
-            color = com.ntv2.app.core.ui.BrandColors.TextMuted,
-            style = com.ntv2.app.core.ui.NbrType.Caption.copy(fontSize = 10.sp),
+            color = BrandColors.TextMuted,
+            style = NbrType.Caption.copy(fontSize = 10.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

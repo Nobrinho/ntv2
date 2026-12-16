@@ -85,7 +85,8 @@ interface CatalogDao {
  */
 @Database(
     entities = [CatalogItemEntity::class, CatalogSyncStateEntity::class],
-    version = 1,
+    // 2: recria o arquivo uma vez para recarregar com o `skip` (o seed antigo não guardava).
+    version = 2,
     exportSchema = true
 )
 abstract class CatalogDatabase : RoomDatabase() {

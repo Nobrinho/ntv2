@@ -38,7 +38,8 @@ class RemoteCatalogSearchTest {
         [
           {"number": 2, "episodes": [
             {"series_tmdb_id": 1396, "season_number": 2, "episode_number": 1, "title": "Seven Thirty-Seven",
-             "air_date": "2009-03-08", "duration_min": 47, "quality": "1080p", "audio": "Dual", "video_message_id": 900}
+             "air_date": "2009-03-08", "duration_min": 47, "quality": "1080p", "audio": "Dual", "video_message_id": 900,
+             "extra": {"skip": {"intro": {"start": 0, "end": 40}}}}
           ]},
           {"number": 1, "episodes": [
             {"season_number": 1, "episode_number": 2, "title": "Cat's in the Bag...", "air_date": "2008-01-27", "video_message_id": 802},
@@ -87,6 +88,7 @@ class RemoteCatalogSearchTest {
         assertEquals(47, e.durationMin)
         assertEquals("1080p", e.quality)
         assertEquals(900L, e.videoMessageId)
+        assertEquals(40_000L, e.skip.single().endMs)
     }
 
     @Test

@@ -41,6 +41,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.ntv2.app.core.backend.notifications.AppNotification
 import com.ntv2.app.core.backend.notifications.NotificationKind
+import com.ntv2.app.core.backend.notifications.titleRef
 import com.ntv2.app.core.ui.BrandColors
 import com.ntv2.app.core.ui.BrandShapes
 import com.ntv2.app.core.ui.NbrType
@@ -84,7 +85,9 @@ private fun NotificationKind.look(): Pair<ImageVector, Color> = when (this) {
 fun NotificationsOverlay(
     items: List<AppNotification>,
     onOpened: suspend () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** Aviso com título (`m_`/`s_`): recebe o `ntv_id` para abrir os Detalhes. */
+    onOpenTitle: (String) -> Unit = {}
 ) {
     BackHandler { onClose() }
     val adaptive = rememberAdaptiveLayoutInfo()
@@ -136,7 +139,7 @@ fun NotificationsOverlay(
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(items, key = { it.id }) { n -> NotificationRow(n, isNew = n.id !in readAtOpen) }
+                    items(items, key = { it.id }) { n -> NotificationRow(n, isNew = n.id !in readAtOpen, onOpenTitle) }
                 }
             }
         }
@@ -144,10 +147,11 @@ fun NotificationsOverlay(
 }
 
 @Composable
-private fun NotificationRow(n: AppNotification, isNew: Boolean) {
+private fun NotificationRow(n: AppNotification, isNew: Boolean, onOpenTitle: (String) -> Unit) {
     val (icon, tint) = NotificationKind.of(n.kind).look()
-    // Focável sem ação: o D-pad percorre a lista e ela rola junto.
-    com.ntv2.app.core.ui.FocusSurface(Modifier.fillMaxWidth(), onClick = {}, shape = BrandShapes.Lg, padding = PaddingValues(14.dp),
+    // Sempre focável (o D-pad percorre a lista e ela rola junto); só o aviso de um título abre algo.
+    val titleRef = n.titleRef()
+    com.ntv2.app.core.ui.FocusSurface(Modifier.fillMaxWidth(), onClick = { titleRef?.let(onOpenTitle) },shape = BrandShapes.Lg, padding = PaddingValues(14.dp),
         background = if (isNew) BrandColors.Accent.copy(alpha = 0.06f) else BrandColors.Fill) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {

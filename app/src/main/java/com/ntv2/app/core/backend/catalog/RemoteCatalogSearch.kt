@@ -245,21 +245,7 @@ private fun parseCatalogSeries(o: JSONObject) = IndexSeries(
     seasonInfo = com.ntv2.app.feature.media.data.index.parseSeasonInfo(o.optJSONObject("seasons"))
 )
 
-private fun parseCatalogEpisode(o: JSONObject, seasonNumber: Int) = IndexEpisode(
-    episodeTmdbId = o.optLong("episode_tmdb_id", 0L).takeIf { it != 0L },
-    seasonNumber = o.optInt("season_number", seasonNumber),
-    episodeNumber = o.optInt("episode_number", 0),
-    title = o.text("title"),
-    overview = o.text("overview"),
-    airDate = o.text("air_date"),
-    durationMin = o.optInt("duration_min", 0).takeIf { it != 0 },
-    posterUrl = o.text("poster_url"),
-    backdropUrl = o.text("backdrop_url"),
-    logoUrl = o.image("logo_url"),
-    quality = o.text("quality"),
-    audio = o.text("audio"),
-    videoMessageId = o.optLong("video_message_id", 0L)
-)
+private fun parseCatalogEpisode(o: JSONObject, seasonNumber: Int) = IndexEpisode.fromJson(o, seasonNumber)
 
 private fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

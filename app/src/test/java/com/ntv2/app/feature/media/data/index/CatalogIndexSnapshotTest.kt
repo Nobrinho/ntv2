@@ -55,6 +55,22 @@ class CatalogIndexSnapshotTest {
     }
 
     @Test
+    fun `skip do index json sobrevive ao catalogo local e ao parser do backend`() = runTest {
+        val intro = listOf(com.ntv2.app.feature.media.domain.SkipSegment(
+            com.ntv2.app.feature.media.domain.SkipSegment.Kind.INTRO, 0L, 40_000L))
+        val ep = IndexEpisode(null, 1, 1, "Inverno", null, null, 60, null, null, null, null, null, 31, skip = intro)
+        val snap = IndexSnapshot(chat, emptyList(), listOf(original.series.single().copy(seasons = listOf(IndexSeason(1, listOf(ep))))), 1L)
+        val store = InMemoryCatalogStore().apply {
+            apply(CatalogBatch(upserts = IndexCatalogSeed.from(snap).rows, cursor = CatalogCursor("s", null)))
+        }
+        val loaded = CatalogIndexSnapshot.load(store)!!.series.single().seasons.single().episodes.single()
+        assertEquals(intro, loaded.skip)
+        // Mesmo JSON pelo parser do backend (series_episodes devolve o `extra` inteiro).
+        val row = IndexCatalogSeed.from(snap).rows.first { it.kind == com.ntv2.app.core.catalog.KIND_EPISODE }
+        assertEquals(intro, IndexEpisode.fromJson(JSONObject(row.data)).skip)
+    }
+
+    @Test
     fun `catalogo local volta aos mesmos modelos do indice`() = runTest {
         val snap = CatalogIndexSnapshot.load(seededStore())!!
         assertEquals(chat, snap.channelId)

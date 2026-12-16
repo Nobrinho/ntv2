@@ -36,6 +36,8 @@ class TelegramLinkRepository(
     private val session: BackendSession,
     private val botUsername: () -> String?,
     private val sendBotStart: suspend (bot: String, parameter: String) -> Boolean,
+    /** Nome que aparece em "Conectar aparelhos" (ex.: "TV · AFTKM"). */
+    private val deviceName: () -> String? = { null },
     private val onAccountChanged: () -> Unit = {},
     /** Marca "este Telegram, neste usuário do backend, já é membro" (`tg:usuário:quando`); null = nenhuma. */
     private val loadMark: suspend () -> String? = { null },
@@ -77,7 +79,7 @@ class TelegramLinkRepository(
             saveMark(markPrefix + now())
             return before
         }
-        val nonce = JSONObject(client.rpc("telegram_link_start", "{}")).getString("nonce")
+        val nonce = JSONObject(client.rpc("telegram_link_start", JSONObject().put("device_name", deviceName()).toString())).getString("nonce")
         if (!sendBotStart(bot, nonce)) return null
         // Este Telegram já está na conta, mas fora do canal: o webhook reconfere (a pessoa pode ter
         // entrado depois). A conta não muda, então não há o que esperar.

@@ -53,6 +53,10 @@ data class PlayerScreenUiState(
     val castMessage: String? = null,
     /** Próximo episódio (série) já resolvido; preenchido ao terminar o atual, para autoplay. */
     val upNext: com.ntv2.app.feature.media.domain.UpNextEpisode? = null,
+    /** Próximo episódio conhecido desde o início (botão "Próximo" nos controles); null em filme/último. */
+    val nextEpisode: com.ntv2.app.feature.media.domain.UpNextEpisode? = null,
+    /** Abertura/resumo do episódio (botão "Pular"); vazio em filme ou sem tempos. */
+    val skip: List<com.ntv2.app.feature.media.domain.SkipSegment> = emptyList(),
     /** Velocidade de rede (bytes/s) exibida no painel "Estado da rede". */
     val networkSpeedBytesPerSec: Long = 0L,
     /** false quando o TDLib está (re)conectando — o painel de rede mostra "Reconectando". */
@@ -172,7 +176,9 @@ class PlayerScreenViewModel(
                 val next = if (snapshot.state == PlaybackState.Ended && !casting.value) {
                     lastRequest?.mediaId?.let { upNextQueue?.nextAfter(it) }
                 } else null
-                _uiState.update { it.copy(snapshot = snapshot, upNext = next) }
+                // A fila é preenchida em segundo plano depois que o player abre: consulta de novo a cada snapshot.
+                val known = lastRequest?.mediaId?.let { upNextQueue?.nextAfter(it) }
+                _uiState.update { it.copy(snapshot = snapshot, upNext = next, nextEpisode = known) }
             }
         }
         // Amostra contínua para o painel "Estado da rede": velocidade de download (suavizada) e o
@@ -435,7 +441,13 @@ class PlayerScreenViewModel(
         lastRequest = request
         prepareJob?.cancel()
         watchdogJob?.cancel()
-        _uiState.update { it.copy(loadError = null, loadingHint = null, downloadProgress = null) }
+        _uiState.update {
+            it.copy(
+                loadError = null, loadingHint = null, downloadProgress = null,
+                nextEpisode = upNextQueue?.nextAfter(request.mediaId),
+                skip = com.ntv2.app.feature.media.domain.SkipTimes[request.mediaId]
+            )
+        }
         prepareJob = viewModelScope.launch {
             val stall = StallPolicy(nowMs = now(), initialBytes = -1L, maxRestarts = MAX_RESTARTS)
             val speed = SpeedMeter()

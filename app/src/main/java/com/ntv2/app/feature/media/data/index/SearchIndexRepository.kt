@@ -81,10 +81,42 @@ data class IndexEpisode(
     val logoUrl: String?,
     val quality: String?,
     val audio: String?,
-    val videoMessageId: Long
+    val videoMessageId: Long,
+    /** Abertura/resumo para o botão "Pular" do player (`skip` do NBR Studio). */
+    val skip: List<com.ntv2.app.feature.media.domain.SkipSegment> = emptyList()
 ) {
     /** Código canônico "S01E02" (dois dígitos). */
     val code: String = "S%02dE%02d".format(seasonNumber, episodeNumber)
+
+    companion object {
+        /**
+         * Episódio de qualquer fonte (index.json, catálogo local, `series_episodes`). Único parser: com três,
+         * um esquecia o `skip` e apagava os tempos registrados pelos outros (SkipTimes é por mediaId).
+         */
+        fun fromJson(o: JSONObject, seasonNumber: Int = 0): IndexEpisode {
+            val mids = o.optJSONArray("message_ids")
+            val videoMsg = o.optLong("video_message_id", 0L).takeIf { it != 0L }
+                ?: (mids?.let { if (it.length() > 0) it.optLong(it.length() - 1) else 0L } ?: 0L)
+            return IndexEpisode(
+                episodeTmdbId = o.optLong("episode_tmdb_id", 0L).takeIf { it != 0L },
+                seasonNumber = o.optInt("season_number", seasonNumber),
+                episodeNumber = o.optInt("episode_number", o.optInt("number", 0)),
+                title = o.cleanString("title"),
+                overview = o.cleanString("overview"),
+                airDate = o.cleanString("air_date"),
+                durationMin = (o.optInt("duration_min", 0).takeIf { it != 0 } ?: o.optInt("runtime", o.optInt("duration", 0))).takeIf { it != 0 },
+                posterUrl = o.cleanString("poster_url"),
+                backdropUrl = o.cleanString("backdrop_url"),
+                logoUrl = o.tmdbImage("logo_url", TMDB_LOGO),
+                quality = o.cleanString("quality"),
+                audio = o.cleanString("audio"),
+                videoMessageId = videoMsg,
+                skip = com.ntv2.app.feature.media.domain.parseSkipSegments(
+                    o.optJSONObject("skip") ?: o.optJSONObject("extra")?.optJSONObject("skip")
+                )
+            )
+        }
+    }
 }
 
 /** Uma temporada: número + episódios em ordem. */
@@ -459,24 +491,7 @@ class SearchIndexRepository(
         val out = ArrayList<IndexEpisode>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val mids = o.optJSONArray("message_ids")
-            val videoMsg = o.optLong("video_message_id", 0L).takeIf { it != 0L }
-                ?: (mids?.let { if (it.length() > 0) it.optLong(it.length() - 1) else 0L } ?: 0L)
-            out += IndexEpisode(
-                episodeTmdbId = o.optLong("episode_tmdb_id", 0L).takeIf { it != 0L },
-                seasonNumber = o.optInt("season_number", seasonNumber),
-                episodeNumber = o.optInt("episode_number", o.optInt("number", 0)),
-                title = o.cleanString("title"),
-                overview = o.cleanString("overview"),
-                airDate = o.cleanString("air_date"),
-                durationMin = o.optInt("runtime", o.optInt("duration", 0)).takeIf { it != 0 },
-                posterUrl = o.optString("poster_url").ifBlank { null },
-                backdropUrl = o.optString("backdrop_url").ifBlank { null },
-                logoUrl = o.tmdbImage("logo_url", TMDB_LOGO),
-                quality = o.optString("quality").ifBlank { null },
-                audio = o.optString("audio").ifBlank { null },
-                videoMessageId = videoMsg
-            )
+            out += IndexEpisode.fromJson(o, seasonNumber)
         }
         return out.sortedBy { it.episodeNumber }
     }

@@ -65,4 +65,17 @@ class NotificationsRepositoryTest {
         assertFalse(r.state.value.unread)
         assertTrue(r.state.value.items.isEmpty())
     }
+
+    private fun withRef(ref: String?) = AppNotification(1, "request_done", "t", null, ref, null, false)
+
+    @Test
+    fun `titleRef de titulo valido`() {
+        assertEquals("m_603", withRef("m_603").titleRef())
+        assertEquals("s_95396", withRef("s_95396").titleRef())
+    }
+
+    @Test
+    fun `titleRef ignora outros`() {
+        listOf(null, "", "pay_12", "m_abc").forEach { assertEquals(null, withRef(it).titleRef()) }
+    }
 }

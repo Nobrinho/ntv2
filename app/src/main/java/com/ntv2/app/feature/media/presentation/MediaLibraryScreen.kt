@@ -88,6 +88,8 @@ fun MediaLibraryScreen(
     onSearchRequestConsumed: () -> Unit = {},
     refreshRequest: Int = 0,
     onRefreshRequestConsumed: () -> Unit = {},
+    /** `ntv_id` de título a abrir (aviso da conta); a tela consome e zera. */
+    openTitleRequest: kotlinx.coroutines.flow.MutableStateFlow<String?>? = null,
     lowRamPlaybackWarnings: Boolean,
     onOpenSettings: () -> Unit,
     onOpenPlaybackPlaceholder: (
@@ -651,6 +653,20 @@ fun MediaLibraryScreen(
                     }
                 }
                 val openRecommendation: (MediaCardUi) -> Unit = { media -> openFromTrack("rec", media) }
+                // Aviso da conta tocado (m_<tmdb>/s_<tmdb>): abre o título como pela grade. O pedido é
+                // consumido já; título fora do canal ativo/catálogo (ou barrado pelo perfil infantil) = nada.
+                val pendingTitle = openTitleRequest?.collectAsStateWithLifecycle()?.value
+                LaunchedEffect(pendingTitle) {
+                    val ntvId = pendingTitle ?: return@LaunchedEffect
+                    openTitleRequest?.value = null
+                    val id = ntvId.drop(2).toLongOrNull() ?: return@LaunchedEffect
+                    val mediaId = if (ntvId.startsWith("s_")) "series_$id".takeIf { state.series.any { it.tmdbId == id } }
+                        else viewModel.movieMediaId(id)
+                    val card = mediaId?.let { m -> state.homeGrid.firstOrNull { it.mediaId == m } } ?: return@LaunchedEffect
+                    searching = false; channelPicker = false; showHistory = false; showMyStuff = false
+                    detailsMedia = null; openSeriesTmdbId = -1L
+                    openFromTrack(null, card)
+                }
                 // Play das fileiras (celular): filme toca direto, como o "Continuar" da aba Meu; série
                 // recomendada abre a tela da série (não há um único arquivo para tocar).
                 val playFromTrack: (MediaCardUi) -> Unit = { media ->

@@ -3,6 +3,7 @@ package com.ntv2.app.feature.media.data.index
 import com.ntv2.app.core.catalog.CatalogMerge
 import com.ntv2.app.core.catalog.CatalogRow
 import com.ntv2.app.core.catalog.CatalogSeed
+import com.ntv2.app.feature.media.domain.toSkipJson
 import com.ntv2.app.core.catalog.KIND_EPISODE
 import com.ntv2.app.core.catalog.KIND_MOVIE
 import com.ntv2.app.core.catalog.KIND_SERIES
@@ -97,6 +98,7 @@ object IndexCatalogSeed {
             .putOpt("audio", e.audio)
             .putOpt("video_message_id", e.videoMessageId.takeIf { it > 0 })
             .putOpt("chat_id", chatId)
+            .putOpt("extra", e.skip.toSkipJson()?.let { JSONObject().put("skip", it) })
         return CatalogMerge.rowOf(KIND_EPISODE, NtvIds.episode(seriesTmdbId, e.seasonNumber, e.episodeNumber), null, d)
     }
 }

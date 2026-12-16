@@ -126,21 +126,7 @@ object CatalogIndexSnapshot {
             val season = d.optInt("season_number", 0)
             val number = d.optInt("episode_number", 0)
             if (season <= 0 || number <= 0) return null
-            return IndexEpisode(
-                episodeTmdbId = d.optLong("episode_tmdb_id", 0L).takeIf { it != 0L },
-                seasonNumber = season,
-                episodeNumber = number,
-                title = d.text("title"),
-                overview = d.text("overview"),
-                airDate = d.text("air_date"),
-                durationMin = d.optInt("duration_min", 0).takeIf { it != 0 },
-                posterUrl = d.text("poster_url"),
-                backdropUrl = d.text("backdrop_url"),
-                logoUrl = d.logo(),
-                quality = d.text("quality"),
-                audio = d.text("audio"),
-                videoMessageId = d.optLong("video_message_id", 0L)
-            )
+            return IndexEpisode.fromJson(d)
         }
 
         private fun JSONObject.text(key: String): String? {

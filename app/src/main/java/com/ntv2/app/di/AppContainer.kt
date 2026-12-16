@@ -552,6 +552,7 @@ class DefaultAppContainer(
             session = backendSession,
             botUsername = { remoteConfigRepository.config.value.telegramLinkBot },
             sendBotStart = { bot, parameter -> tdlibMediaGateway.sendBotStart(bot, parameter) },
+            deviceName = { deviceDisplayName() },
             onAccountChanged = {
                 syncRunner?.requestFullNext()
                 personalizationSync?.requestNow()

@@ -22,6 +22,11 @@ data class AppNotification(
     val read: Boolean
 )
 
+private val TITLE_REF = Regex("^[ms]_\\d+$")
+
+/** `ntv_id` do título que o aviso abre (`m_<tmdb>` filme, `s_<tmdb>` série); outro ref (pagamento etc.) = null. */
+fun AppNotification.titleRef(): String? = ref?.takeIf { TITLE_REF.matches(it) }
+
 data class NotificationsState(
     /** Há aviso não lido na conta: acende a bolinha no ícone do perfil. */
     val unread: Boolean = false,

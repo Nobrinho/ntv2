@@ -15,7 +15,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.ntv2.app.feature.media.domain.activeAt
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
@@ -283,6 +285,8 @@ fun PlaybackScreen(
 
     // Ticker de posição (o ExoPlayer só pode ser lido na Main; o snapshot não atualiza a cada segundo).
     var positionMs by remember { mutableStateOf(0L) }
+    // O snapshot só traz o buffer nas trocas de estado: lido aqui junto da posição para não ficar parado.
+    var liveBufferedMs by remember { mutableStateOf(0L) }
     var durationMs by remember(durationSeconds) { mutableStateOf(durationSeconds * 1000L) }
 
     // Barra de controles estilo TV (abas + linha de tempo + ícones). Aparece ao interagir e some
@@ -380,6 +384,7 @@ fun PlaybackScreen(
                 positionMs = current.snapshot.currentPositionMs
             } else viewModel.player?.let { p ->
                 positionMs = p.currentPosition.coerceAtLeast(0L)
+                liveBufferedMs = p.bufferedPosition.coerceAtLeast(0L)
                 if (p.duration > 0L) durationMs = p.duration
             }
             delay(500)
@@ -540,6 +545,36 @@ fun PlaybackScreen(
 
     // Vídeo terminou: fecha o player e volta aos Detalhes.
     val ended = (!state.isPlaceholderMode && state.snapshot.state == PlaybackState.Ended) || state.castEnded
+    // Pular abertura/resumo: ticker próprio (1x/s, só em episódio com tempos), porque o da posição só
+    // roda com os controles abertos. Só recompõe quando o trecho muda.
+    var activeSkip by remember { mutableStateOf<com.ntv2.app.feature.media.domain.SkipSegment?>(null) }
+    // Trecho que acabou de sumir e quando: um OK nesse instante pula em vez de pausar.
+    var lastSkip by remember { mutableStateOf<Pair<com.ntv2.app.feature.media.domain.SkipSegment, Long>?>(null) }
+    // Só se ainda estiver antes do fim: quem já passou do trecho (avançou na mão) pausa normalmente.
+    fun skipNow() = activeSkip ?: lastSkip?.takeIf {
+        android.os.SystemClock.uptimeMillis() - it.second < SKIP_GRACE_MS &&
+            (viewModel.player?.currentPosition ?: Long.MAX_VALUE) < it.first.endMs
+    }?.first
+    LaunchedEffect(state.skip, state.isPlaceholderMode, state.castingTo) {
+        activeSkip = null
+        if (state.skip.isEmpty() || state.isPlaceholderMode || state.castingTo != null) return@LaunchedEffect
+        while (true) {
+            val position = viewModel.player?.currentPosition ?: 0L
+            val segment = state.skip.activeAt(position)
+            if (segment != activeSkip) {
+                if (segment == null) activeSkip?.let { lastSkip = it to android.os.SystemClock.uptimeMillis() }
+                activeSkip = segment
+            }
+            delay(1_000L)
+        }
+    }
+    fun skipSegment() {
+        val segment = skipNow() ?: return
+        activeSkip = null
+        lastSkip = null
+        seekTo(segment.endMs)
+    }
+
     // Ao terminar: se há próximo episódio, a UpNextOverlay assume (autoplay/escolha); senão, volta.
     LaunchedEffect(ended, state.upNext) { if (ended && state.upNext == null) onBack() }
 
@@ -551,6 +586,13 @@ fun PlaybackScreen(
                 // Qualquer tecla com os controles visíveis reinicia o timer de ocultar.
                 if (controlsVisible) controlsNonce++
                 if (event.key != Key.Back) backArmed = false
+                // Com o "Pular" na tela e os controles fechados, o OK pula (como nos streamings).
+                if (skipNow() != null && !controlsVisible && trackPicker == null &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                ) {
+                    skipSegment()
+                    return@onPreviewKeyEvent true
+                }
                 // Teclas de mídia do controle remoto.
                 when (event.key) {
                     Key.MediaPlayPause -> { togglePlay(); reveal(); true }
@@ -634,7 +676,7 @@ fun PlaybackScreen(
                         tracks = state.snapshot.tracks,
                         isPlaying = state.snapshot.isPlaying,
                         positionMs = displayPositionMs(),
-                        bufferedMs = state.snapshot.bufferedPositionMs,
+                        bufferedMs = (liveBufferedMs.takeIf { it > 0L } ?: state.snapshot.bufferedPositionMs),
                         durationMs = durationMs,
                         scrubberFocus = scrubberFocus,
                         settingsFocus = settingsFocus,
@@ -669,7 +711,10 @@ fun PlaybackScreen(
                         onCast = if (state.castAvailable && !adaptive.isTv) ({ activity?.let { viewModel.openCastPicker(it) } }) else null,
                         castActive = state.castingTo != null,
                         onOpenNetwork = { showNetworkPanel = true; controlsNonce++ },
-                        connectionReady = state.connectionReady
+                        connectionReady = state.connectionReady,
+                        onNextEpisode = state.nextEpisode
+                            ?.takeIf { state.castingTo == null }
+                            ?.let { next -> { onPlayNext(next) } }
                     )
                 }
                 if (inPip) {
@@ -736,7 +781,7 @@ fun PlaybackScreen(
                 downloadedBytes = state.snapshot.downloadedBytes,
                 expectedBytes = state.snapshot.expectedBytes,
                 positionMs = { displayPositionMs() },
-                bufferedMs = state.snapshot.bufferedPositionMs,
+                bufferedMs = (liveBufferedMs.takeIf { it > 0L } ?: state.snapshot.bufferedPositionMs),
                 playbackState = state.snapshot.state,
                 connectionReady = state.connectionReady,
                 fileName = state.fileName,
@@ -782,6 +827,17 @@ fun PlaybackScreen(
             }
         }
 
+        activeSkip?.takeIf { state.upNext == null }?.let { segment ->
+            SkipSegmentButton(
+                label = segment.kind.label,
+                // Com os controles abertos sobe acima da linha do tempo.
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 32.dp, bottom = if (controlsVisible) 140.dp else 48.dp),
+                onClick = { skipSegment() }
+            )
+        }
+
         // Próximo episódio (série): aparece ao terminar o vídeo, com autoplay em contagem regressiva.
         state.upNext?.let { next ->
             UpNextOverlay(
@@ -795,6 +851,20 @@ fun PlaybackScreen(
 }
 
 private const val UP_NEXT_AUTOPLAY_SECONDS = 8
+
+/** Botão "Pular abertura/resumo". Não pega o foco: no controle, o OK da tela é que pula. */
+@Composable
+private fun SkipSegmentButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .background(Color(0xCC000000), RoundedCornerShape(8.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 22.dp, vertical = 12.dp)
+    ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.titleSmall)
+    }
+}
 /** Quanto a pinça precisa abrir (ou fechar, o inverso) para trocar o modo de tela. */
 private const val PINCH_FILL = 1.15f
 
@@ -1034,3 +1104,6 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/** Depois que o "Pular" some (1 s antes do fim do trecho), o OK ainda pula por este tempo. */
+private const val SKIP_GRACE_MS = 1_500L

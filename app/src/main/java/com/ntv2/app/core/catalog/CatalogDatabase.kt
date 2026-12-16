@@ -97,8 +97,8 @@ abstract class CatalogDatabase : RoomDatabase() {
 
         fun build(context: Context, name: String = NAME): CatalogDatabase =
             Room.databaseBuilder(context.applicationContext, CatalogDatabase::class.java, name)
-                .fallbackToDestructiveMigration()
-                .fallbackToDestructiveMigrationOnDowngrade()
+                // Sozinho: chamar também o ...OnDowngrade volta a exigir migração ao subir de versão.
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }

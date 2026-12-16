@@ -119,13 +119,15 @@ async function logout() {
 logoutBtn.onclick = logout;
 
 // ---------------------------------------------------------------- painel
-const TABS = [['overview', 'Visão geral'], ['devices', 'Aparelhos'], ['payments', 'Pagamentos'], ['reports', 'Denúncias'], ['audit', 'Ações']];
+const TABS = [['overview', 'Visão geral'], ['devices', 'Aparelhos'], ['payments', 'Pagamentos'], ['reports', 'Denúncias'], ['notices', 'Avisos'], ['requests', 'Pedidos'], ['audit', 'Ações']];
 // Ícones de traço do menu (texto fixo, sem dados do servidor).
 const ICONS = {
   overview: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   devices: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><rect x="17" y="8" width="5" height="12" rx="1.5"/><path d="M6 18h6"/></svg>',
   payments: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
   reports: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/></svg>',
+  notices: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+  requests: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>',
   audit: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
 
@@ -139,7 +141,7 @@ function showPanel() {
 function render() {
   app.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('ptitle').textContent = TABS.find(([id]) => id === tab)[1];
-  ({ overview, devices, payments, reports, audit })[tab]();
+  ({ overview, devices, payments, reports, notices, requests, audit })[tab]();
 }
 const view = () => document.getElementById('view');
 
@@ -257,6 +259,11 @@ async function openAccount(accountId) {
       <div class="row"><input id="days" type="number" value="30" min="-3650" max="3650" style="max-width:110px">
         <input id="note" class="grow" placeholder="Motivo (opcional)"><button class="primary" data-grant>Dar dias</button></div>
       <p class="muted" style="font-size:13px">Dias negativos removem uma cortesia dada por engano.</p>
+      <h2 style="margin-top:16px">Enviar aviso</h2>
+      <input id="nt-title" maxlength="120" placeholder="Título do aviso" style="margin-bottom:8px">
+      <textarea id="nt-body" maxlength="500" rows="3" placeholder="Texto (opcional)" style="margin-bottom:8px;width:100%"></textarea>
+      <div class="row"><input id="nt-ref" class="grow" placeholder="Título do NTV (opcional): m_603 ou s_95396">
+        <button class="primary" data-notify>Enviar aviso</button></div>
       <h2 style="margin-top:16px">Pagamentos</h2>
       ${a.payments.length ? `<table><tbody>${a.payments.map((p) => `<tr><td data-label="Data">${esc(when(p.created_at))}</td>
         <td data-label="Plano">${esc(p.plan_id)}</td><td data-label="Valor">${esc(money(p.amount_cents))}</td>
@@ -287,6 +294,21 @@ async function openAccount(accountId) {
         try { const r = await rpc('admin_grant_premium', { account_id: accountId, days, note });
           done(`Premium até ${day(r.premium_until)}.`); setTimeout(() => openAccount(accountId), 900); } catch (e) { fail(e); }
       });
+    };
+    dlg.querySelector('[data-notify]').onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      const title = document.getElementById('nt-title').value.trim();
+      const body = document.getElementById('nt-body').value.trim() || null;
+      const ref = document.getElementById('nt-ref').value.trim() || null;
+      if (!title) return fail(new Error('Escreva o título do aviso.'));
+      if (ref && !/^[ms]_\d+$/.test(ref)) return fail(new Error('Título do NTV inválido: use o formato m_603 ou s_95396.'));
+      btn.disabled = true;
+      try {
+        await rpc('admin_send_notification', { account_id: accountId, title, body, ref });
+        ['nt-title', 'nt-body', 'nt-ref'].forEach((id) => { document.getElementById(id).value = ''; });
+        done('Aviso enviado.');
+      } catch (e) { fail(e); }
+      btn.disabled = false;
     };
     dlg.querySelectorAll('[data-block]').forEach((b) => (b.onclick = () => ask(
       'Bloquear este aparelho? Ele para de sincronizar, buscar e reportar até ser desbloqueado.', true, async (reason) => {
@@ -488,6 +510,142 @@ async function repostRequests() {
           <td data-label="Pedido">${esc(when(p.created_at))}</td>
           <td data-label="Situação"><span class="tag ${cls}">${esc(label)}</span>${p.done_at ? `<div class="muted">${esc(when(p.done_at))}</div>` : ''}</td></tr>`;
       }).join('')}</tbody></table>`;
+  } catch (e) { list.innerHTML = errorBox(e); }
+}
+
+// ---------------------------------------------------------------- avisos para muitas contas
+const SEGMENTS = { all: 'Todos', active: 'Ativos nos últimos 30 dias', premium: 'Premium', free: 'Grátis' };
+const VERSION_RE = /^\d{1,9}(\.\d{1,9})*$/;
+async function notices() {
+  view().innerHTML = html`<div class="card"><h2>Enviar aviso</h2>
+    <div class="row"><select id="nb-seg" style="max-width:260px">${Object.entries(SEGMENTS).map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('')}</select>
+      <input id="nb-ver" placeholder="Só versão abaixo de (ex.: 0.13.0)" style="max-width:260px">
+      <span class="muted" id="nb-count">…</span></div>
+    <input id="nb-title" maxlength="120" placeholder="Título do aviso" style="margin:8px 0">
+    <textarea id="nb-body" maxlength="500" rows="3" placeholder="Texto (opcional)" style="margin-bottom:8px;width:100%"></textarea>
+    <div class="row"><input id="nb-ref" class="grow" placeholder="Título do NTV (opcional): m_603 ou s_95396">
+      <button class="primary" id="nb-send">Enviar aviso</button></div>
+    <p class="msg" id="nb-msg"></p></div>
+    <div class="card"><h2>Avisos enviados</h2><div id="nb-hist"><p class="muted">Carregando…</p></div></div>`;
+  const $ = (id) => document.getElementById(id);
+  const msg = $('nb-msg');
+  const say = (cls, t) => { msg.className = 'msg ' + cls; msg.textContent = t; };
+  let clientKey = crypto.randomUUID(); // uma por formulário; só muda depois de um envio bem-sucedido
+  let count = null, seq = 0, timer;
+  const audience = () => ({ segment: $('nb-seg').value, below_version: $('nb-ver').value.trim() || null });
+  const versionOk = () => { const v = $('nb-ver').value.trim(); return !v || VERSION_RE.test(v); };
+
+  async function refreshCount() {
+    const mine = ++seq; // resposta antiga não sobrescreve a mais nova
+    count = null;
+    if (!versionOk()) { $('nb-count').textContent = 'Versão inválida (use algo como 0.13.0).'; return; }
+    $('nb-count').textContent = 'Calculando…';
+    try {
+      const n = await rpc('admin_notification_audience', audience());
+      if (mine !== seq) return;
+      count = n;
+      $('nb-count').textContent = `Vai para ${n} conta(s)`;
+    } catch (e) { if (mine === seq) $('nb-count').textContent = e.message; }
+  }
+  async function history() {
+    try {
+      const items = await rpc('admin_notification_broadcasts', { lim: 50 });
+      $('nb-hist').innerHTML = items.length === 0 ? '<p class="muted">Nenhum aviso em massa ainda.</p>' :
+        `<table><thead><tr><th>Data</th><th>Público</th><th>Título</th><th>Contas</th></tr></thead><tbody>${items.map((b) => `<tr>
+          <td data-label="Data">${esc(when(b.created_at))}</td>
+          <td data-label="Público">${esc(SEGMENTS[b.segment] || b.segment)}${b.below_version ? `<div class="muted">versão abaixo de ${esc(b.below_version)}</div>` : ''}</td>
+          <td data-label="Título">${esc(b.title)}</td><td data-label="Contas">${esc(b.sent)}</td></tr>`).join('')}</tbody></table>`;
+    } catch (e) { $('nb-hist').innerHTML = errorBox(e); }
+  }
+
+  // Mudou o público: invalida a contagem e fecha a confirmação aberta, antes mesmo do debounce.
+  const invalidate = () => { count = null; seq++; msg.innerHTML = ''; msg.className = 'msg'; $('nb-count').textContent = 'Calculando…'; };
+  $('nb-seg').onchange = () => { invalidate(); refreshCount(); };
+  $('nb-ver').oninput = () => { invalidate(); clearTimeout(timer); timer = setTimeout(refreshCount, 400); };
+  $('nb-send').onclick = () => {
+    const title = $('nb-title').value.trim();
+    const body = $('nb-body').value.trim() || null;
+    const ref = $('nb-ref').value.trim() || null;
+    if (!title) return say('err', 'Escreva o título do aviso.');
+    if (!versionOk()) return say('err', 'Versão inválida: use algo como 0.13.0.');
+    if (ref && !/^[ms]_\d+$/.test(ref)) return say('err', 'Título do NTV inválido: use o formato m_603 ou s_95396.');
+    if (count === null) return say('err', 'Aguarde o cálculo do público.');
+    const key = clientKey;
+    const aud = audience(); // o que a confirmação mostra é exatamente o que será enviado
+    msg.className = 'msg';
+    msg.innerHTML = `<div class="card" style="margin:0"><p style="margin:0 0 8px">${esc(`Enviar para ${count} conta(s)?`)}</p>
+      <div class="row"><button class="primary" data-yes>Confirmar</button><button data-no>Cancelar</button></div></div>`;
+    msg.querySelector('[data-no]').onclick = () => { msg.innerHTML = ''; };
+    msg.querySelector('[data-yes]').onclick = async () => {
+      const yes = msg.querySelector('[data-yes]');
+      yes.disabled = true; $('nb-send').disabled = true;
+      try {
+        const r = await rpc('admin_broadcast_notification', { ...aud, title, body, ref, client_key: key });
+        if (r.duplicate) say('ok', 'Este aviso já tinha sido enviado.');
+        else { say('ok', `Enviado para ${r.sent} conta(s).`); clientKey = crypto.randomUUID();
+          ['nb-title', 'nb-body', 'nb-ref'].forEach((id) => { $(id).value = ''; }); }
+        history();
+      } catch (e) { say('err', e.message); }
+      $('nb-send').disabled = false;
+    };
+  };
+  refreshCount();
+  history();
+}
+
+// ---------------------------------------------------------------- pedidos de mídia
+const REQ_FILTERS = { open: 'Abertos', done: 'Atendidos', rejected: 'Recusados' };
+const REJECT_REASONS = ['Não encontrei uma cópia', 'Qualidade ruim disponível', 'Fora do que o NTV publica', 'Ainda não lançado'];
+let reqStatus = 'open';
+async function requests() {
+  view().innerHTML = `<div class="card"><div class="row">${Object.entries(REQ_FILTERS).map(([v, n]) =>
+    `<button data-f="${v}" class="${v === reqStatus ? 'primary' : ''}">${esc(n)}</button>`).join('')}</div>
+    <p class="msg" id="rq-msg"></p><div id="rq-list"><p class="muted">Carregando…</p></div></div>`;
+  const list = document.getElementById('rq-list');
+  const msg = document.getElementById('rq-msg');
+  view().querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { reqStatus = b.dataset.f; requests(); }));
+  const status = reqStatus;
+  try {
+    const items = await rpc('admin_media_requests', { status, lim: 200 });
+    if (status !== reqStatus) return; // trocou de filtro durante a carga
+    if (items.length === 0) { list.innerHTML = '<p class="muted">Nenhum pedido.</p>'; return; }
+    list.innerHTML = `<table><thead><tr><th></th><th>Título</th><th>Tipo</th><th>Votos</th><th>Observação</th><th>Pedido</th><th>Links</th><th>${status === 'open' ? 'Ação' : 'Situação'}</th></tr></thead><tbody>${items.map((r, i) => {
+      const poster = typeof r.poster_url === 'string' && r.poster_url.startsWith('https://image.tmdb.org/')
+        ? `<img src="${esc(r.poster_url)}" alt="" width="40" loading="lazy">` : '<div class="muted">—</div>';
+      const isTv = r.kind === 'tv' || r.kind === 'series';
+      const seasons = isTv && Array.isArray(r.seasons) && r.seasons.length ? `<div class="muted">${esc(r.seasons.map((s) => 'T' + s).join(', '))}</div>` : '';
+      const links = [r.tmdb_id ? `<a href="https://www.themoviedb.org/${isTv ? 'tv' : 'movie'}/${encodeURIComponent(r.tmdb_id)}" target="_blank" rel="noopener noreferrer">TMDB</a>` : '',
+        r.imdb_id ? `<a href="https://www.imdb.com/title/${encodeURIComponent(r.imdb_id)}/" target="_blank" rel="noopener noreferrer">IMDb</a>` : ''].filter(Boolean).join(' · ') || '—';
+      const last = status === 'open' ? `<button data-rej="${i}">Recusar…</button><div data-box="${i}"></div>`
+        : status === 'rejected' ? esc(r.reject_reason || '—') : `<span class="mono">${esc(r.ntv_id || '—')}</span>`;
+      return `<tr><td data-label="Capa">${poster}</td>
+        <td data-label="Título"><b>${esc(r.title)}</b>${r.year ? ` (${esc(r.year)})` : ''}</td>
+        <td data-label="Tipo">${isTv ? 'Série' : 'Filme'}${seasons}</td>
+        <td data-label="Votos">${esc(r.votes)}</td>
+        <td data-label="Observação">${r.note ? esc(r.note) : '—'}</td>
+        <td data-label="Pedido">${esc(ago(r.created_at))}</td>
+        <td data-label="Links">${links}</td>
+        <td data-label="${status === 'open' ? 'Ação' : 'Situação'}">${last}</td></tr>`;
+    }).join('')}</tbody></table>`;
+    list.querySelectorAll('[data-rej]').forEach((btn) => (btn.onclick = () => {
+      const r = items[btn.dataset.rej];
+      const box = list.querySelector(`[data-box="${btn.dataset.rej}"]`);
+      box.innerHTML = `<select data-r>${REJECT_REASONS.map((t) => `<option>${esc(t)}</option>`).join('')}<option value="">Outro…</option></select>
+        <input data-o maxlength="200" placeholder="Motivo (mín. 3 letras)" style="display:none;margin-top:4px">
+        <div class="row" style="margin-top:4px"><button class="primary" data-ok>Recusar</button><button data-no>Cancelar</button></div>`;
+      const sel = box.querySelector('[data-r]'), other = box.querySelector('[data-o]'), ok = box.querySelector('[data-ok]');
+      sel.onchange = () => { other.style.display = sel.value ? 'none' : ''; };
+      box.querySelector('[data-no]').onclick = () => { box.innerHTML = ''; };
+      ok.onclick = async () => {
+        const reason = (sel.value || other.value).trim();
+        if (reason.length < 3) { msg.className = 'msg err'; msg.textContent = 'Escreva um motivo com ao menos 3 caracteres.'; return; }
+        ok.disabled = true;
+        try {
+          await rpc('admin_set_request_status', { ids: [r.id], status: 'rejected', reason });
+          requests();
+        } catch (e) { ok.disabled = false; msg.className = 'msg err'; msg.textContent = e.message; }
+      };
+    }));
   } catch (e) { list.innerHTML = errorBox(e); }
 }
 

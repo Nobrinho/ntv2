@@ -46,6 +46,14 @@ class TelegramLinkRepository(
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
     private val pollAttempts: Int = POLL_ATTEMPTS
 ) {
+    private val _checked = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** O vínculo já foi tentado nesta execução (deu certo ou não): o aviso de catálogo recusado espera por ele. */
+    val checked: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _checked
+
+    /** Marca [checked] depois da tentativa ([ensureLinked] + a releitura do catálogo). */
+    fun markChecked() { _checked.value = true }
+
     suspend fun status(): TelegramLinkStatus {
         session.userId()
         val json = JSONObject(client.rpc("telegram_link_status", "{}"))

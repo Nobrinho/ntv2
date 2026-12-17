@@ -71,6 +71,10 @@ class Ntv2Application : Application(), ImageLoaderFactory {
                 .collect { telegramUserId ->
                     val result = runCatching { link.ensureLinked(telegramUserId) }
                     android.util.Log.i("NtvLink", "vínculo com o Telegram: ${result.getOrNull() ?: result.exceptionOrNull()?.message}")
+                    // Relê o catálogo com o vínculo novo: membro limpa o CATALOG_LOCKED da abertura, quem não é
+                    // membro confirma. Só então o aviso pode aparecer.
+                    runCatching { appContainer.catalogSync?.syncOnce(force = true) }
+                    link.markChecked()
                 }
         }
     }

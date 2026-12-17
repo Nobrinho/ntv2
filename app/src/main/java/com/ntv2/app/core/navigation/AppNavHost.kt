@@ -693,9 +693,11 @@ fun AppNavHost(
 
     // Catálogo recusado (403 CATALOG_LOCKED): o vínculo com o Telegram é automático, então falta entrar
     // no canal (ou o vínculo não completou). Avisa uma vez por execução.
+    // Só depois do login no Telegram e da tentativa de vínculo: antes disso a recusa é esperada.
     val catalogLocked = appContainer.accountRepository?.catalogLocked?.collectAsStateWithLifecycle()?.value == true
+    val linkChecked = appContainer.telegramLinkRepository?.checked?.collectAsStateWithLifecycle()?.value == true
     var catalogNoticeSeen by rememberSaveable { mutableStateOf(false) }
-    if (catalogLocked && !accountBlocked && !catalogNoticeSeen && !showSplash && !showOnboarding) {
+    if (catalogLocked && linkChecked && !accountBlocked && !catalogNoticeSeen && !showSplash && !showOnboarding) {
         com.ntv2.app.core.ui.ConfirmDialog(
             title = "Catálogo indisponível",
             message = "O catálogo é só para quem está no canal do NBR Play. Entre no canal com o Telegram " +

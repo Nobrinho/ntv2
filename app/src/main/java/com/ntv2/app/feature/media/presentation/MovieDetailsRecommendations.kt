@@ -353,9 +353,9 @@ private fun ageChip(details: MovieDetails?): String? =
     details?.ageRating?.takeIf { it.isNotBlank() && com.ntv2.app.core.ui.classIndStyle(it) == null }
 
 internal fun hasChips(details: MovieDetails?, partCount: Int): Boolean =
-    ageChip(details) != null || !details?.quality.isNullOrBlank() || partCount >= 2
+    ageChip(details) != null || !details?.quality.isNullOrBlank() || !details?.audio.isNullOrBlank() || partCount >= 2
 
-/** Chips em pílula: classificação, qualidade (SD/HD/FHD/4K) e quantidade de partes. */
+/** Chips em pílula: classificação, qualidade (SD/HD/FHD/4K), áudio (Dublado/Legendado) e quantidade de partes. */
 @Composable
 internal fun DetailChips(details: MovieDetails?, partCount: Int, tv: Boolean) {
     ageChip(details)?.let { MovieDetailChip(it.trim().replace(RX_COMMA_SEP, " • "), tv) }
@@ -366,6 +366,7 @@ internal fun DetailChips(details: MovieDetails?, partCount: Int, tv: Boolean) {
         )
         MovieDetailChip(badge ?: q.trim().replace(RX_COMMA_SEP, " • "), tv)
     }
+    details?.audio?.takeIf { it.isNotBlank() }?.let { MovieDetailChip(it.trim(), tv) }
     // Filme dividido em partes no Telegram (>= 2): chip com a quantidade.
     if (partCount >= 2) MovieDetailChip("$partCount partes", tv)
 }

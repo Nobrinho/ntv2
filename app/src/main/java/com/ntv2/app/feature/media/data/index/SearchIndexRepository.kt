@@ -352,7 +352,11 @@ class SearchIndexRepository(
 
     private suspend fun fetch(forceNetwork: Boolean = false): LoadedIndex? = withContext(ioDispatcher) {
         // shortcut: cai no Pages público durante a transição; tirar o fallback quando o Pages for desligado.
-        runCatching { privateIndex()?.let(::download) }.getOrNull()?.let { return@withContext it }
+        runCatching { privateIndex()?.let(::download) }.getOrNull()?.let {
+            android.util.Log.i("NtvCatalog", "index.json do bucket privado")
+            return@withContext it
+        }
+        android.util.Log.i("NtvCatalog", "index.json do Pages (bucket recusou ou sem sessão)")
         val req = Request.Builder()
             .apply {
                 if (forceNetwork) {

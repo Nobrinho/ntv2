@@ -691,6 +691,25 @@ fun AppNavHost(
         )
     }
 
+    // Catálogo recusado (403 CATALOG_LOCKED): o vínculo com o Telegram é automático, então falta entrar
+    // no canal (ou o vínculo não completou). Avisa uma vez por execução.
+    val catalogLocked = appContainer.accountRepository?.catalogLocked?.collectAsStateWithLifecycle()?.value == true
+    var catalogNoticeSeen by rememberSaveable { mutableStateOf(false) }
+    if (catalogLocked && !accountBlocked && !catalogNoticeSeen && !showSplash && !showOnboarding) {
+        com.ntv2.app.core.ui.ConfirmDialog(
+            title = "Catálogo indisponível",
+            message = "O catálogo é só para quem está no canal do NBR Play. Entre no canal com o Telegram " +
+                "deste aparelho e abra o app de novo.",
+            icon = com.ntv2.app.core.ui.icons.NbrIcons.TriangleAlert,
+            confirmLabel = "Entendi",
+            confirmIcon = com.ntv2.app.core.ui.icons.NbrIcons.ShieldCheck,
+            cancelLabel = null,
+            cancelIcon = null,
+            onConfirm = { catalogNoticeSeen = true },
+            onDismiss = { catalogNoticeSeen = true }
+        )
+    }
+
     if (showOnboarding) {
         // Fechar pelo Voltar também devolve o foco à tela de baixo (senão caía no menu lateral).
         BackHandler(enabled = replayOnboarding) { showOnboarding = false; replayOnboarding = false; focusRestoreSignal++ }

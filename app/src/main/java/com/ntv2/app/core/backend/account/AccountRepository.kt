@@ -38,6 +38,9 @@ class AccountRepository(
     /** 403 BLOCKED: o administrador bloqueou este aparelho. */
     val blocked: StateFlow<Boolean> get() = client.blocked
 
+    /** 403 CATALOG_LOCKED: sem Telegram ligado ou fora do canal. */
+    val catalogLocked: StateFlow<Boolean> get() = client.catalogLocked
+
     /** Conta deste aparelho (aparelhos conectados compartilham uma); null sem rede/sessão. */
     suspend fun accountId(): String? = runCatching {
         client.rpc("current_account", "{}").trim().trim('"').ifBlank { null }

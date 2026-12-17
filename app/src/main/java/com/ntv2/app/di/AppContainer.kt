@@ -391,6 +391,15 @@ class DefaultAppContainer(
     override val searchIndexRepository: SearchIndexRepository by lazy {
         SearchIndexRepository(
             indexUrl = SEARCH_INDEX_URL,
+            privateIndex = {
+                backendSession.accessToken()?.let { token ->
+                    okhttp3.Request.Builder()
+                        .url("${com.ntv2.app.BuildConfig.SUPABASE_URL}/storage/v1/object/authenticated/catalog/index.json")
+                        .header("apikey", com.ntv2.app.BuildConfig.SUPABASE_ANON_KEY)
+                        .header("Authorization", "Bearer $token")
+                        .build()
+                }
+            },
             client = httpClient,
             // Flag remote_catalog ligada e primeira carga concluída: a busca lê o catálogo local.
             localIndex = {

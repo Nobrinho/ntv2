@@ -2,6 +2,7 @@ package com.ntv2.app.core.backend
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -188,5 +189,20 @@ class SupabaseClientTest {
         assertEquals("nao foi a rede durante a pausa", 1, transport.requests.size)
         clock = 10 * 60_000L
         assertEquals("ok", client.rpc("log_events", "[]"))
+    }
+
+    @Test
+    fun `403 CATALOG_LOCKED liga o aviso e a rota do catalogo que responde desliga`() = runTest {
+        val transport = FakeTransport(
+            BackendResponse(403, """{"code":"CATALOG_LOCKED"}"""), BackendResponse(200, "[]"), BackendResponse(200, "{}")
+        )
+        val client = SupabaseClient(config, transport)
+        try { client.rpc("search_catalog", "{}"); fail() } catch (e: BackendException) { assertTrue(e.isCatalogLocked) }
+        assertTrue(client.catalogLocked.value)
+        client.rpc("log_events", "[]")
+        assertTrue("outra rota não desliga", client.catalogLocked.value)
+        client.rpc("catalog_changes", "{}")
+        assertFalse(client.catalogLocked.value)
+        assertFalse("não é o bloqueio do aparelho", client.blocked.value)
     }
 }

@@ -29,6 +29,9 @@ class BackendException(val code: Int, message: String) : Exception(message) {
 
     /** 401 USER_GONE: o usuário anônimo não existe mais no servidor (limpeza/reset). */
     val isUserGone: Boolean get() = code == 401 && message.orEmpty().contains("USER_GONE")
+
+    /** 403 CATALOG_LOCKED: a conta não tem Telegram ligado ou não é membro do canal. */
+    val isCatalogLocked: Boolean get() = code == 403 && message.orEmpty().contains("CATALOG_LOCKED")
 }
 
 /** Transporte HTTP trocável nos testes. */
@@ -108,6 +111,11 @@ class SupabaseClient(
      * abertura leem daqui.
      */
     val blocked: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _blocked
+
+    private val _catalogLocked = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Catálogo recusado (403 CATALOG_LOCKED); volta a false quando uma rota do catálogo responde. */
+    val catalogLocked: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _catalogLocked
 
     /** Fornece o access token do usuário; null = usa a anon key. Ligado pelo [BackendSession]. */
     var tokenProvider: suspend () -> String? = { null }
@@ -195,10 +203,12 @@ class SupabaseClient(
                 }
                 if (response.code in 200..299) {
                     if (token != null) _blocked.value = false
+                    if (CATALOG_ROUTES.any { path.startsWith(it) }) _catalogLocked.value = false
                     return@withContext response.body
                 }
                 val error = BackendException(response.code, "HTTP ${response.code}: ${response.body.take(200)}")
                 if (error.isBlocked) _blocked.value = true
+                if (error.isCatalogLocked) _catalogLocked.value = true
                 if (response.code == 429) {
                     val waitS = (response.retryAfterSeconds ?: DEFAULT_RETRY_AFTER_S).coerceIn(1, MAX_RETRY_AFTER_S)
                     blockedUntil[route] = now() + waitS * 1000
@@ -217,5 +227,8 @@ class SupabaseClient(
         const val DEFAULT_RETRY_AFTER_S = 60L
         const val MAX_RETRY_AFTER_S = 300L
         const val BLOCKED_PAUSE_MS = 10 * 60_000L
+
+        /** Rotas que o backend fecha para quem não é membro do canal (CONTRATO.md, catalog_members_only). */
+        private val CATALOG_ROUTES = listOf("/rest/v1/rpc/catalog_", "/rest/v1/rpc/search_catalog", "/rest/v1/rpc/series_episodes")
     }
 }

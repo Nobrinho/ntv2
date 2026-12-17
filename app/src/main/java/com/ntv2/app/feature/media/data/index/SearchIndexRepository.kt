@@ -243,6 +243,11 @@ data class SearchIndexStatus(
  */
 class SearchIndexRepository(
     private val indexUrl: String,
+    /**
+     * Cópia privada (bucket `catalog` do backend): pedido já com o token da sessão, ou null sem sessão.
+     * Tentada antes do [indexUrl]; recusa (conta sem Telegram/canal) ou erro caem no Pages.
+     */
+    private val privateIndex: suspend () -> Request? = { null },
     /** Cliente único do app (AppContainer.httpClient): CAs embutidas, IPv4 e pool compartilhado. */
     private val client: OkHttpClient,
     // Revalida após esse tempo; enquanto isso usa o cache em memória.
@@ -346,6 +351,8 @@ class SearchIndexRepository(
     }
 
     private suspend fun fetch(forceNetwork: Boolean = false): LoadedIndex? = withContext(ioDispatcher) {
+        // shortcut: cai no Pages público durante a transição; tirar o fallback quando o Pages for desligado.
+        runCatching { privateIndex()?.let(::download) }.getOrNull()?.let { return@withContext it }
         val req = Request.Builder()
             .apply {
                 if (forceNetwork) {
@@ -358,12 +365,14 @@ class SearchIndexRepository(
                 }
             }
             .build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@withContext null
-            val body = resp.body ?: return@withContext null
-            // Lê em streaming: nunca existe a String inteira do arquivo (pico de memória ~3x o tamanho).
-            android.util.JsonReader(body.charStream()).use { parse(it) }
-        }
+        download(req)
+    }
+
+    private fun download(req: Request): LoadedIndex? = client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return null
+        val body = resp.body ?: return null
+        // Lê em streaming: nunca existe a String inteira do arquivo (pico de memória ~3x o tamanho).
+        android.util.JsonReader(body.charStream()).use { parse(it) }
     }
 
     /** Percorre o JSON raiz item a item: só um filme/série fica como JSONObject por vez. */

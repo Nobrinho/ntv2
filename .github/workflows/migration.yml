@@ -53,6 +53,8 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
+          # O app só tem libs nativas ARM; a imagem google_apis do Android 11 traduz ARM (a "default" não).
+          target: google_apis
           disable-animations: true
           # swiftshader_indirect (padrão) derruba o sistema no emulador 37 do runner (DeadSystemException).
           emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim

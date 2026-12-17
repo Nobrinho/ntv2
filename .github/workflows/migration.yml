@@ -9,11 +9,13 @@ on:
       - "app/schemas/**"
       - "app/src/main/java/com/ntv2/app/core/database/**"
       - "app/src/androidTest/**"
+      - ".github/workflows/migration.yml"
   pull_request:
     paths:
       - "app/schemas/**"
       - "app/src/main/java/com/ntv2/app/core/database/**"
       - "app/src/androidTest/**"
+      - ".github/workflows/migration.yml"
   workflow_dispatch:
 
 permissions:

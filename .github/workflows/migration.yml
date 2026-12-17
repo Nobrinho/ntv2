@@ -54,4 +54,6 @@ jobs:
           api-level: 30
           arch: x86_64
           disable-animations: true
+          # swiftshader_indirect (padrão) derruba o sistema no emulador 37 do runner (DeadSystemException).
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
           script: bash ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ntv2.app.core.database.AppDatabaseMigrationTest

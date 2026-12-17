@@ -9,7 +9,7 @@ import org.junit.Test
 
 /** Capa horizontal, duração e classificação: do index.json ao catálogo local e ao card (home única). */
 class HomeIndexFieldsTest {
-    private val repo = SearchIndexRepository(indexUrl = "http://invalido.localhost/index.json", client = okhttp3.OkHttpClient())
+    private val repo = SearchIndexRepository(client = okhttp3.OkHttpClient())
     private val thumb = "https://assets.fanart.tv/fanart/movies/603/moviethumb/matrix.jpg"
 
     @Test

@@ -390,7 +390,6 @@ class DefaultAppContainer(
 
     override val searchIndexRepository: SearchIndexRepository by lazy {
         SearchIndexRepository(
-            indexUrl = SEARCH_INDEX_URL,
             privateIndex = {
                 backendSession.accessToken()?.let { token ->
                     okhttp3.Request.Builder()
@@ -623,7 +622,6 @@ class DefaultAppContainer(
 
     private companion object {
         // Índice de busca publicado pelo bot (GitHub Pages). Trocar aqui se mudar de host.
-        const val SEARCH_INDEX_URL = "https://nobrinho.github.io/nbrplay-privacy/docs/index.json"
         const val UPDATE_MANIFEST_URL = "https://nobrinho.github.io/ntv2/update.json"
     }
 }

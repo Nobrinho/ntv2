@@ -451,7 +451,6 @@ class MediaLibraryViewModelTest {
             generatedAtMillis = null
         )
         val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
-            indexUrl = "http://127.0.0.1:1/index.json",
             client = okhttp3.OkHttpClient(),
             localIndex = { local },
             refreshLocal = { },
@@ -489,7 +488,6 @@ class MediaLibraryViewModelTest {
             generatedAtMillis = null
         )
         val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
-            indexUrl = "http://127.0.0.1:1/index.json",
             client = okhttp3.OkHttpClient(),
             localIndex = { local },
             refreshLocal = { syncs++ },

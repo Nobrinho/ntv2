@@ -238,14 +238,13 @@ data class SearchIndexStatus(
 )
 
 /**
- * Baixa (1x por sessão) o índice de filmes publicado pelo bot (GitHub Pages) e permite busca
+ * Baixa (1x por sessão) o índice de filmes publicado pelo bot (bucket privado `catalog`) e permite busca
  * local instantânea por título, sem round-trip no TDLib. Cobre apenas o canal do índice.
  */
 class SearchIndexRepository(
-    private val indexUrl: String,
     /**
-     * Cópia privada (bucket `catalog` do backend): pedido já com o token da sessão, ou null sem sessão.
-     * Tentada antes do [indexUrl]; recusa (conta sem Telegram/canal) ou erro caem no Pages.
+     * Índice no bucket `catalog` do backend: pedido já com o token da sessão, ou null sem sessão.
+     * Só membro do canal recebe; sem sessão ou recusado, não há índice (busca fica vazia).
      */
     private val privateIndex: suspend () -> Request? = { null },
     /** Cliente único do app (AppContainer.httpClient): CAs embutidas, IPv4 e pool compartilhado. */
@@ -351,25 +350,8 @@ class SearchIndexRepository(
     }
 
     private suspend fun fetch(forceNetwork: Boolean = false): LoadedIndex? = withContext(ioDispatcher) {
-        // shortcut: cai no Pages público durante a transição; tirar o fallback quando o Pages for desligado.
-        runCatching { privateIndex()?.let(::download) }.getOrNull()?.let {
-            android.util.Log.i("NtvCatalog", "index.json do bucket privado")
-            return@withContext it
-        }
-        android.util.Log.i("NtvCatalog", "index.json do Pages (bucket recusou ou sem sessão)")
-        val req = Request.Builder()
-            .apply {
-                if (forceNetwork) {
-                    // O GitHub Pages guarda o arquivo no CDN por 10 min: o parâmetro muda a URL
-                    // para pegar a versão mais nova publicada pelo bot.
-                    url("$indexUrl?t=${System.currentTimeMillis()}")
-                    cacheControl(CacheControl.FORCE_NETWORK)
-                } else {
-                    url(indexUrl)
-                }
-            }
-            .build()
-        download(req)
+        val req = privateIndex() ?: return@withContext null
+        download(if (forceNetwork) req.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build() else req)
     }
 
     private fun download(req: Request): LoadedIndex? = client.newCall(req).execute().use { resp ->

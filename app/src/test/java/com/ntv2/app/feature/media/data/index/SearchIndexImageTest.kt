@@ -29,7 +29,7 @@ class SearchIndexImageTest {
         assertNull(JSONObject("""{"logo_url":"None"}""").tmdbImage("logo_url", base))
     }
 
-    private val repo = SearchIndexRepository(indexUrl = "http://invalido.localhost/index.json", client = okhttp3.OkHttpClient())
+    private val repo = SearchIndexRepository(client = okhttp3.OkHttpClient())
 
     @Test
     fun `serie do index json mantem trailer_url e None vira nulo`() {

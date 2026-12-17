@@ -148,7 +148,6 @@ class CatalogIndexSnapshotTest {
         var loads = 0
         val repo = SearchIndexRepository(
             // URL inválida: se tentasse baixar, falharia e a busca voltaria vazia.
-            indexUrl = "http://invalido.localhost/index.json",
             client = OkHttpClient(),
             localIndex = { loads++; CatalogIndexSnapshot.load(store) }
         )

@@ -75,6 +75,16 @@ class RemoteCatalogSearchTest {
     }
 
     @Test
+    fun `parse do search_catalog traz a classificacao para o perfil infantil`() {
+        val page = parseSearchCatalog(
+            """{"movies": [{"tmdb_id": 1, "title": "A", "genres": ["Animação"], "extra": {"certification": "16"}}],
+                "series": [{"tmdb_id": 2, "title": "B", "genres": ["Animação"], "extra": {"certification": "18"}}]}"""
+        )
+        assertEquals("16", page.movies.single().certification)
+        assertEquals("18", page.series.single().certification)
+    }
+
+    @Test
     fun `parse do series_episodes ordena temporadas e episodios`() {
         val seasons = parseSeriesEpisodes(episodesJson)
         assertEquals(listOf(1, 2), seasons.map { it.number })

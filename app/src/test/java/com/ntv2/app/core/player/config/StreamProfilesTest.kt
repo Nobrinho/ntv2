@@ -31,6 +31,25 @@ class StreamProfilesTest {
     }
 
     @Test
+    fun `espaco minimo para iniciar comporta a janela inteira, ate em 4K`() {
+        val floor = 600L * mb
+        listOf(4L * gb, 80L * gb).forEach { size ->
+            listOf(32L * mb, ram).forEach { buffer ->
+                val p = StreamProfiles.forMedia(
+                    size, twoHours, buffer,
+                    freeBytes = floor + com.ntv2.app.core.storage.StorageBudget.START_HEADROOM_BYTES, downloadFloor = floor
+                )
+                // Sem caber, o download para no piso antes de liberar o que ficou para trás e o filme trava.
+                assertTrue(
+                    p.aheadWindowBytes + p.keepBehindBytes + StreamProfiles.WINDOW_OVERHEAD_BYTES <=
+                        com.ntv2.app.core.storage.StorageBudget.START_HEADROOM_BYTES
+                )
+                assertTrue(p.keepBehindBytes > buffer)
+            }
+        }
+    }
+
+    @Test
     fun `disk window is disabled when the whole file fits`() {
         val p = StreamProfiles.forMedia(2L * gb, twoHours, ram, freeBytes = 20L * gb, downloadFloor = 700L * mb)
         assertFalse(p.diskWindowEnabled)

@@ -320,6 +320,8 @@ class SearchIndexRepository(
         _status.update { it.copy(refreshing = true, failed = false) }
         var ok = false
         try {
+            // O refreshLocal também lê o índice: sem zerar, caía no intervalo da falha anterior.
+            lastFailureAt = 0L
             runCatching { refreshLocal() }
             mutex.withLock {
                 val loaded = loadLocal() ?: runCatching { fetch(forceNetwork = true) }.getOrNull()
@@ -333,6 +335,19 @@ class SearchIndexRepository(
             _status.update { it.copy(refreshing = false, failed = !ok) }
         }
         return ok
+    }
+
+    /**
+     * Primeiro login: a Biblioteca abre antes do vínculo com o Telegram e o índice é recusado. Chamado
+     * depois do vínculo, baixa se ainda faltar, tentando de novo após cada espera de [retryDelaysMs].
+     */
+    suspend fun loadIfMissing(retryDelaysMs: List<Long> = listOf(15_000L, 60_000L)): Boolean {
+        if (cached != null || refresh()) return true
+        for (wait in retryDelaysMs) {
+            kotlinx.coroutines.delay(wait)
+            if (cached != null || refresh()) return true
+        }
+        return false
     }
 
     private fun store(loaded: LoadedIndex) {
@@ -350,12 +365,21 @@ class SearchIndexRepository(
     }
 
     private suspend fun fetch(forceNetwork: Boolean = false): LoadedIndex? = withContext(ioDispatcher) {
-        val req = privateIndex() ?: return@withContext null
-        download(if (forceNetwork) req.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build() else req)
+        try {
+            val req = privateIndex() ?: return@withContext null
+            download(if (forceNetwork) req.newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build() else req)
+        } catch (e: Exception) {
+            // Quem chama trata como "sem índice": sem este log não dava para saber o motivo num aparelho.
+            com.ntv2.app.core.backend.backendWarn("NtvCatalog", "falha ao baixar o índice: $e")
+            throw e
+        }
     }
 
     private fun download(req: Request): LoadedIndex? = client.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) return null
+        if (!resp.isSuccessful) {
+            com.ntv2.app.core.backend.backendWarn("NtvCatalog", "índice recusado: HTTP ${resp.code}")
+            return null
+        }
         val body = resp.body ?: return null
         // Lê em streaming: nunca existe a String inteira do arquivo (pico de memória ~3x o tamanho).
         android.util.JsonReader(body.charStream()).use { parse(it) }

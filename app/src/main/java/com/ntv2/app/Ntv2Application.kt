@@ -8,6 +8,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.ntv2.app.di.AppContainer
 import com.ntv2.app.di.DefaultAppContainer
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
@@ -60,7 +61,7 @@ class Ntv2Application : Application(), ImageLoaderFactory {
 
     /**
      * A cada login no Telegram (uma vez por usuário), liga a conta do aparelho a esse usuário.
-     * Falha (sem rede, bot fora) tenta de novo no próximo login ou na próxima abertura.
+     * Sem rede, tenta mais algumas vezes; depois, só no próximo login ou na próxima abertura.
      */
     private fun startTelegramLink(scope: kotlinx.coroutines.CoroutineScope) {
         val link = appContainer.telegramLinkRepository ?: return
@@ -68,13 +69,23 @@ class Ntv2Application : Application(), ImageLoaderFactory {
             appContainer.tdlibAuthGateway.authorizationState
                 .mapNotNull { (it as? com.ntv2.app.core.telegram.auth.TdAuthorizationState.Ready)?.userId }
                 .distinctUntilChanged()
-                .collect { telegramUserId ->
-                    val result = runCatching { link.ensureLinked(telegramUserId) }
-                    android.util.Log.i("NtvLink", "vínculo com o Telegram: ${result.getOrNull() ?: result.exceptionOrNull()?.message}")
+                .collectLatest { telegramUserId ->
+                    for (wait in LINK_ATTEMPT_DELAYS_MS) {
+                        kotlinx.coroutines.delay(wait)
+                        // Instalação nova sem rede na abertura: sem a config não se sabe qual é o bot.
+                        val config = appContainer.remoteConfigRepository
+                        val hasBot = (config.get().telegramLinkBot ?: config.refresh().telegramLinkBot) != null
+                        val result = runCatching { link.ensureLinked(telegramUserId) }
+                        result.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+                        android.util.Log.i("NtvLink", "vínculo com o Telegram: ${result.getOrNull() ?: result.exceptionOrNull()?.message}")
+                        if (hasBot && result.isSuccess) break
+                    }
                     // Relê o catálogo com o vínculo novo: membro limpa o CATALOG_LOCKED da abertura, quem não é
                     // membro confirma. Só então o aviso pode aparecer.
                     runCatching { appContainer.catalogSync?.syncOnce(force = true) }
                     link.markChecked()
+                    val indexReady = appContainer.searchIndexRepository.loadIfMissing()
+                    android.util.Log.i("NtvCatalog", "índice depois do login: ${if (indexReady) "ok" else "indisponível"}")
                 }
         }
     }
@@ -116,6 +127,7 @@ class Ntv2Application : Application(), ImageLoaderFactory {
     private companion object {
         const val RECONNECT_AFTER_BACKGROUND_MS = 60_000L
         const val REPORT_QUEUE_DELAY_MS = 15_000L
+        val LINK_ATTEMPT_DELAYS_MS = listOf(0L, 10_000L, 30_000L)
     }
 
     // ImageLoader global do Coil, otimizado para TV (Fire TV tem RAM/CPU limitados):

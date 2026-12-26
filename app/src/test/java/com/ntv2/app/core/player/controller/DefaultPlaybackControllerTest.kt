@@ -20,6 +20,10 @@ import org.junit.Test
 
 class DefaultPlaybackControllerTest {
     private val events = mutableListOf<String>()
+    private val mb = 1024L * 1024L
+
+    @org.junit.After
+    fun tearDown() { com.ntv2.app.core.storage.StorageBudget.tightMode = false }
 
     private inner class FakeCoordinator : PlaybackCoordinator {
         override val player: Player? = null
@@ -42,10 +46,10 @@ class DefaultPlaybackControllerTest {
         override suspend fun restartDownload(fileId: Int) = Unit
     }
 
-    private inner class FakeStorageGuard(private val free: Long) : PlaybackStorageGuard {
+    private inner class FakeStorageGuard(private val free: () -> Long) : PlaybackStorageGuard {
         override suspend fun ensureSpaceForPlayback(): StorageSnapshot {
             events += "checkSpace"
-            return StorageSnapshot(freeBytes = free, totalBytes = 5L * 1024 * 1024 * 1024)
+            return StorageSnapshot(freeBytes = free(), totalBytes = 5L * 1024 * 1024 * 1024)
         }
         override fun onLowStorageDuringPlayback() = Unit
     }
@@ -62,7 +66,9 @@ class DefaultPlaybackControllerTest {
         override suspend fun savedPositions(mediaIds: List<String>) = emptyMap<String, Long>()
     }
 
-    private fun controller(free: Long = 3L * 1024 * 1024 * 1024) = DefaultPlaybackController(
+    private fun controller(free: Long = 3L * 1024 * 1024 * 1024) = controller { free }
+
+    private fun controller(free: () -> Long) = DefaultPlaybackController(
         coordinator = FakeCoordinator(),
         sourceResolver = missingResolver,
         progressStore = progressStore,
@@ -84,6 +90,40 @@ class DefaultPlaybackControllerTest {
 
         assertTrue(result is PlaybackPrepareResult.InsufficientStorage)
         assertEquals("releasePrevious:20", events.first())
+    }
+
+    @Test
+    fun `pouco espaco avisa e so toca depois do aceite, inclusive o proximo video`() = runBlocking {
+        val c = controller(free = 660L * mb)
+        val warned = c.prepare(request(20)) as PlaybackPrepareResult.InsufficientStorage
+        assertTrue(warned.canContinue)
+        assertEquals(800L * mb, warned.requiredBytes)
+
+        c.acceptLowStorage()
+        assertTrue(c.prepare(request(20)) is PlaybackPrepareResult.MissingSource)
+        assertTrue(StorageSnapshot(200L * mb, 5L * 1024 * mb).canDownload)
+        // Autoplay: não pergunta de novo a cada episódio.
+        assertTrue(c.prepare(request(21)) is PlaybackPrepareResult.MissingSource)
+    }
+
+    @Test
+    fun `abaixo do minimo rigido bloqueia mesmo com aceite`() = runBlocking {
+        val c = controller(free = 349L * mb)
+        c.acceptLowStorage()
+        val result = c.prepare(request(20)) as PlaybackPrepareResult.InsufficientStorage
+        assertEquals(false, result.canContinue)
+        assertEquals(350L * mb, result.requiredBytes)
+    }
+
+    @Test
+    fun `com espaco de sobra o aceite antigo nao reduz o piso`() = runBlocking {
+        var free = 660L * mb
+        val c = controller { free }
+        c.acceptLowStorage()
+        c.prepare(request(20))
+        free = 3L * 1024 * mb
+        c.prepare(request(21))
+        assertEquals(false, StorageSnapshot(400L * mb, 5L * 1024 * mb).canDownload)
     }
 
     @Test

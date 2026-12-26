@@ -20,24 +20,30 @@ class StorageBudgetTest {
     }
 
     @Test
-    fun `piso de download fica acima do limiar do sistema`() {
-        val total = 5L * gb
-        assertTrue(StorageBudget.downloadFloor(total) > StorageBudget.systemLowThreshold(total))
-        assertEquals(700L * mb, StorageBudget.downloadFloor(total))
+    fun `android 9 ou mais novo avisa so abaixo de 5 por cento`() {
+        assertEquals(256L * mb, StorageBudget.systemLowThreshold(5L * gb, percent = 5L))
+        assertEquals(500L * mb, StorageBudget.systemLowThreshold(32L * gb, percent = 5L))
     }
 
     @Test
-    fun `fire tv com 5 GB bloqueia download abaixo de 700 MB livres`() {
+    fun `piso de download fica acima do limiar do sistema`() {
         val total = 5L * gb
-        assertFalse(StorageBudget.canDownload(650L * mb, total))
-        assertTrue(StorageBudget.canDownload(700L * mb, total))
+        assertTrue(StorageBudget.downloadFloor(total) > StorageBudget.systemLowThreshold(total))
+        assertEquals(600L * mb, StorageBudget.downloadFloor(total))
+    }
+
+    @Test
+    fun `fire tv com 5 GB bloqueia download abaixo de 600 MB livres`() {
+        val total = 5L * gb
+        assertFalse(StorageBudget.canDownload(599L * mb, total))
+        assertTrue(StorageBudget.canDownload(600L * mb, total))
     }
 
     @Test
     fun `iniciar exige folga alem do piso de download`() {
         val total = 5L * gb
-        assertFalse(StorageBudget.canStartPlayback(800L * mb, total))
-        assertTrue(StorageBudget.canStartPlayback(850L * mb, total))
+        assertFalse(StorageBudget.canStartPlayback(799L * mb, total))
+        assertTrue(StorageBudget.canStartPlayback(800L * mb, total))
     }
 
     @Test

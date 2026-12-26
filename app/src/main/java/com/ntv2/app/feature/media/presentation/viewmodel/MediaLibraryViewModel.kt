@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -142,16 +143,23 @@ class MediaLibraryViewModel(
             return com.ntv2.app.feature.media.domain.KidsFilter.allows(details?.genres, details?.ageRating, max)
         }
         fun okSeries(s: com.ntv2.app.feature.media.domain.SeriesSummary) =
-            com.ntv2.app.feature.media.domain.KidsFilter.allowsGenres(s.genres)
+            com.ntv2.app.feature.media.domain.KidsFilter.allows(s.genres.joinToString(","), s.certification, max)
         val sections = state.sections.map { it.copy(items = it.items.filter(::ok)) }
+        val items = sections.flatMap { it.items }
+        val series = state.series.filter(::okSeries)
+        val homeGrid = kidsHomeGrid(state.homeGrid, max) { card ->
+            val (genres, rating) = homeMeta[card.mediaId] ?: return@kidsHomeGrid ok(card)
+            com.ntv2.app.feature.media.domain.KidsFilter.allows(genres, rating, max)
+        }
+        // No canal do catálogo a grade já veio inteira; nos outros, só dá para afirmar na última página.
+        val allHidden = state.items.isNotEmpty() && items.isEmpty() && series.isEmpty() && homeGrid.isEmpty() &&
+            (state.catalogChannel || !state.hasMore)
         return state.copy(
             sections = sections,
-            items = sections.flatMap { it.items },
-            series = state.series.filter(::okSeries),
-            homeGrid = kidsHomeGrid(state.homeGrid, max) { card ->
-                val (genres, rating) = homeMeta[card.mediaId] ?: return@kidsHomeGrid ok(card)
-                com.ntv2.app.feature.media.domain.KidsFilter.allows(genres, rating, max)
-            },
+            items = items,
+            series = series,
+            homeGrid = homeGrid,
+            emptyState = if (allHidden) MediaLibraryEmptyState.NothingForKids else state.emptyState,
             continueWatching = state.continueWatching.filter(::ok),
             myList = state.myList.filter(::ok),
             history = state.history.filter { ok(it.card) },
@@ -281,6 +289,9 @@ class MediaLibraryViewModel(
                 }
         }
     }
+    /** O canal ativo abriu sem índice (ex.: primeiro login, antes do vínculo com o Telegram). */
+    private var openedWithoutIndex = false
+
     /** Índice baixado de novo (ex.: botão em Configurações): recarrega as séries do canal ativo. */
     private fun observeIndexUpdates() {
         val repo = searchIndexRepository ?: return
@@ -291,8 +302,8 @@ class MediaLibraryViewModel(
                 if (downloadedAt == lastDownloadedAt) return@collect
                 val firstLoad = lastDownloadedAt == 0L
                 lastDownloadedAt = downloadedAt
-                // A 1ª carga já é tratada ao abrir o canal.
-                if (firstLoad) return@collect
+                // A 1ª carga já é tratada ao abrir o canal, a não ser que ele tenha aberto sem índice.
+                if (firstLoad && !openedWithoutIndex) return@collect
                 val activeId = _uiState.value.activeChannelId ?: return@collect
                 loadSeriesForChannel(activeId, channelTitles[activeId] ?: return@collect)
             }
@@ -709,6 +720,7 @@ class MediaLibraryViewModel(
         val idx = searchIndexRepository ?: return
         viewModelScope.launch {
             if (!runCatching { idx.covers(channelId) }.getOrDefault(false)) {
+                openedWithoutIndex = true
                 if (_uiState.value.activeChannelId == channelId) {
                     _uiState.update { it.copy(catalogChannel = false, searchFilterOptions = com.ntv2.app.feature.media.presentation.state.SearchFilterOptions()) }
                 }
@@ -1925,9 +1937,12 @@ class MediaLibraryViewModel(
         val seedGenres = RecommendationEngine.parseGenres(mediaDetailsCache.get(mediaId)?.genres)
         if (seedGenres.isEmpty()) return emptyList()
         val taste = seedGenres.associateWith { 1 }
+        // Não passa pelo uiState: o filtro do perfil infantil precisa ser aplicado aqui.
+        val kidsMax = kidsMaxRating?.first()
         // Copia na thread de quem chama (os mapas são da Main); a pontuação roda em Default.
         val summaries = channelOrder.flatMap { channelItems[it].orEmpty() }
             .filter { it.mediaType != com.ntv2.app.feature.media.domain.MediaType.EPISODE }
+            .filter { kidsMax == null || com.ntv2.app.feature.media.domain.KidsFilter.allows(it.genres, it.ageRating, kidsMax) }
         if (summaries.isEmpty()) return emptyList()
         val ids = withContext(computeDispatcher) {
             val candidates = summaries.map { RecommendationEngine.Candidate(it.mediaId, RecommendationEngine.parseGenres(it.genres)) }

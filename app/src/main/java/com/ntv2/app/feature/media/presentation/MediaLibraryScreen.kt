@@ -808,6 +808,7 @@ fun MediaLibraryScreen(
                             MediaLibraryEmptyState.NoChannelsSelected -> "Nenhum canal selecionado"
                             MediaLibraryEmptyState.NoVideosFound -> "Nenhum filme para mostrar"
                             MediaLibraryEmptyState.NoSearchResults -> "Nenhum resultado para a busca"
+                            MediaLibraryEmptyState.NothingForKids -> "Nada liberado para este perfil"
                             null -> ""
                         }
                         val lines = when (state.emptyState) {
@@ -826,13 +827,18 @@ fun MediaLibraryScreen(
                                             add("• ${d.hiddenByDuration} escondido(s) pelo filtro de duração mínima (${d.minDurationMinutes} min) — ajuste em Configurações.")
                                         }
                                         if (d.episodes > 0) {
-                                            add("• ${d.episodes} episódio(s) de série — veja a aba Séries${if (d.seriesCount > 0) " (${d.seriesCount})" else ""}.")
+                                            // Sem o índice não há aba Séries: mandar para lá deixava a pessoa sem saída.
+                                            if (d.seriesCount > 0) add("• ${d.episodes} episódio(s) de série — veja a aba Séries (${d.seriesCount}).")
+                                            else add("• ${d.episodes} episódio(s) de série, que só aparecem com o catálogo carregado. Confira a internet e a data e hora do aparelho.")
                                         }
                                         val explained = d.hiddenByDuration + d.episodes
                                         if (explained < d.loaded) add("• ${d.loaded - explained} item(ns) sem motivo identificado.")
                                     }
                                 }
                             }
+                            MediaLibraryEmptyState.NothingForKids -> listOf(
+                                "Este canal não tem títulos dentro da classificação do perfil infantil. Troque de perfil ou de canal."
+                            )
                             else -> emptyList()
                         }
                         LibraryStatusPanel(

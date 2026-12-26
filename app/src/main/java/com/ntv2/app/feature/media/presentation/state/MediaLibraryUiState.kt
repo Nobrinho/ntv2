@@ -72,6 +72,8 @@ sealed interface MediaLibraryEmptyState {
     data object NoChannelsSelected : MediaLibraryEmptyState
     data object NoVideosFound : MediaLibraryEmptyState
     data object NoSearchResults : MediaLibraryEmptyState
+    /** O canal tem mídia, mas nada dentro da classificação do perfil infantil ativo. */
+    data object NothingForKids : MediaLibraryEmptyState
 }
 
 data class MediaNavigationPayload(

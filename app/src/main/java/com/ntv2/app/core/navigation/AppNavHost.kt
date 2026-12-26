@@ -575,7 +575,8 @@ fun AppNavHost(
                     streamServer = appContainer.localStreamServer,
                     progressStore = appContainer.playbackProgressStore,
                     upNextQueue = appContainer.upNextQueue,
-                    partsLookup = appContainer.partsLookup
+                    partsLookup = appContainer.partsLookup,
+                    mobileDataGate = appContainer.mobileDataGate
                 )
             )
             val playerAnimations by appContainer.settingsRepository.animationsEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -711,6 +712,13 @@ fun AppNavHost(
             onDismiss = { catalogNoticeSeen = true }
         )
     }
+
+    val connectionNotice by remember(appContainer) {
+        com.ntv2.app.core.network.connectionNotices(
+            appContainer.networkMonitor.state, appContainer.tdlibPlaybackGateway.networkReady
+        )
+    }.collectAsStateWithLifecycle(initialValue = null)
+    com.ntv2.app.core.ui.ConnectionBanner(connectionNotice, Modifier.align(Alignment.TopCenter))
 
     if (showOnboarding) {
         // Fechar pelo Voltar também devolve o foco à tela de baixo (senão caía no menu lateral).

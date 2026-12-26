@@ -75,8 +75,12 @@ data class PlayerLoadError(
     val title: String,
     val message: String,
     /** Detalhe técnico (ex.: erro do TDLib), exibido em letra menor. */
-    val detail: String? = null
+    val detail: String? = null,
+    /** Aviso que dá para aceitar: a tela oferece "Continuar mesmo assim" no lugar de "Tentar novamente". */
+    val proceed: ProceedReason? = null
 )
+
+enum class ProceedReason { LowStorage, MobileData }
 
 // Download sem nenhum byte novo por esse tempo = parado: reinicia no TDLib (até MAX_RESTARTS vezes).
 private const val STALL_RESTART_MS = 12_000L
@@ -119,6 +123,8 @@ sealed interface PlayerScreenAction {
     data object Release : PlayerScreenAction
     /** "Tentar novamente" da tela de erro: retoma o download/preparo de onde parou. */
     data object RetryLoad : PlayerScreenAction
+    /** "Continuar mesmo assim" (pouco espaço ou dados móveis). */
+    data object ContinueAnyway : PlayerScreenAction
 }
 
 class PlayerScreenViewModel(
@@ -131,7 +137,9 @@ class PlayerScreenViewModel(
     private val progressStore: com.ntv2.app.core.player.progress.PlaybackProgressStore? = null,
     private val upNextQueue: com.ntv2.app.feature.media.domain.UpNextQueue? = null,
     /** Filmes divididos em partes: o Cast serve o filme todo, não só a parte 1. */
-    private val partsLookup: com.ntv2.app.core.multipart.PartsLookup? = null
+    private val partsLookup: com.ntv2.app.core.multipart.PartsLookup? = null,
+    private val mobileDataGate: com.ntv2.app.core.network.MobileDataGate? = null,
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayerScreenUiState())
@@ -156,6 +164,12 @@ class PlayerScreenViewModel(
     private var castMediaId: String? = null
     private var lastCastPositionMs = 0L
     private var castFileName: String? = null
+
+    // Vídeo parado pelo aviso de dados móveis: de onde continuar, e se estava tocando.
+    private var holdJob: Job? = null
+    private var heldPositionMs = 0L
+    private var heldWhilePlaying = false
+    private var appStopped = false
     private var lastCastSaveAt = 0L
 
     init {
@@ -200,6 +214,15 @@ class PlayerScreenViewModel(
                     }
                 }
                 delay(1_000L)
+            }
+        }
+        mobileDataGate?.let { gate ->
+            viewModelScope.launch {
+                gate.warnings.collect { warn ->
+                    if (!warn) resumeOnWifi()
+                    // Já baixado inteiro: não gasta nada, então não interrompe.
+                    else if (!isFullyDownloaded()) holdForMobileData()
+                }
             }
         }
         castManager?.let { manager ->
@@ -307,6 +330,11 @@ class PlayerScreenViewModel(
         castMediaId = null
         streamServer?.stop()
         _uiState.update { it.copy(castingTo = null, castConnecting = false) }
+        // Wi‑Fi caiu durante a transmissão: avisa antes de baixar pelos dados móveis.
+        if (mobileDataGate?.shouldWarn == true) {
+            holdForMobileData(position)
+            return
+        }
         // Voltou para o aparelho: continua daqui de onde o Chromecast parou.
         playbackController.resumeLocalAt(position)
         startWatchdog()
@@ -385,12 +413,35 @@ class PlayerScreenViewModel(
             }
 
             // Transmitindo, sair do app não pausa: o vídeo segue no Chromecast.
-            PlayerScreenAction.OnAppStop -> if (!uiState.value.isPlaceholderMode && !casting.value) playbackController.onAppStop()
-            PlayerScreenAction.OnAppResume -> if (!uiState.value.isPlaceholderMode && !casting.value) playbackController.onAppResume()
+            PlayerScreenAction.OnAppStop -> {
+                appStopped = true
+                if (!uiState.value.isPlaceholderMode && !casting.value) playbackController.onAppStop()
+            }
+            PlayerScreenAction.OnAppResume -> {
+                appStopped = false
+                if (!uiState.value.isPlaceholderMode && !casting.value) playbackController.onAppResume()
+                resumeOnWifi()
+            }
             PlayerScreenAction.Release -> playbackController.release(preparingFileId)
+            PlayerScreenAction.ContinueAnyway -> when (uiState.value.loadError?.proceed) {
+                ProceedReason.LowStorage -> {
+                    playbackController.acceptLowStorage()
+                    onAction(PlayerScreenAction.RetryLoad)
+                }
+                ProceedReason.MobileData -> {
+                    // Se o Wi‑Fi já voltou, continuar não vale como aceite para a próxima queda.
+                    if (mobileDataGate?.shouldWarn == true) mobileDataGate.accept()
+                    resumeFromMobileDataHold()
+                }
+                null -> Unit
+            }
             PlayerScreenAction.RetryLoad -> {
                 val request = lastRequest ?: return
                 _uiState.update { it.copy(loadError = null, loadingHint = null) }
+                if (mobileDataGate?.shouldWarn == true) {
+                    holdForMobileData()
+                    return
+                }
                 if (uiState.value.isPlaceholderMode) {
                     startPrepareLoop(request)
                 } else {
@@ -447,6 +498,10 @@ class PlayerScreenViewModel(
                 nextEpisode = upNextQueue?.nextAfter(request.mediaId),
                 skip = com.ntv2.app.feature.media.domain.SkipTimes[request.mediaId]
             )
+        }
+        if (mobileDataGate?.shouldWarn == true) {
+            holdForMobileData()
+            return
         }
         prepareJob = viewModelScope.launch {
             val stall = StallPolicy(nowMs = now(), initialBytes = -1L, maxRestarts = MAX_RESTARTS)
@@ -547,7 +602,7 @@ class PlayerScreenViewModel(
                     }
 
                     is PlaybackPrepareResult.InsufficientStorage -> {
-                        fail(lowStorageError(result.freeBytes, result.requiredBytes))
+                        fail(lowStorageError(result.freeBytes, result.requiredBytes, result.canContinue))
                         return@launch
                     }
 
@@ -641,7 +696,7 @@ class PlayerScreenViewModel(
                 if (state == PlaybackState.Ready || state == PlaybackState.Paused || state == PlaybackState.Ended) {
                     everPlayed = everPlayed || state != PlaybackState.Paused || snap.currentPositionMs > 0L
                 }
-                val complete = snap.expectedBytes?.let { it > 0L && snap.downloadedBytes >= it } == true
+                val complete = isFullyDownloaded()
                 val waiting = (state == PlaybackState.Buffering || state == PlaybackState.Preparing) && !complete
                 // Só consulta o espaço (StatFs) quando está esperando bytes.
                 val storage = if (waiting) playbackController.storageBlockingDownload() else null
@@ -705,26 +760,81 @@ class PlayerScreenViewModel(
     /** Parado por falta de espaço (o player deixa de baixar de propósito): não é rede. */
     private fun storageError(storage: com.ntv2.app.core.storage.StorageSnapshot?) = lowStorageError(
         freeBytes = storage?.freeBytes,
-        requiredBytes = storage?.let { StorageBudget.downloadFloor(it.totalBytes) }
+        requiredBytes = storage?.let { StorageBudget.downloadFloor(it.totalBytes) },
+        canContinue = storage != null && !StorageBudget.tightMode && StorageBudget.canStartTight(storage.freeBytes)
     )
 
-    private fun lowStorageError(freeBytes: Long?, requiredBytes: Long?): PlayerLoadError {
+    private fun lowStorageError(freeBytes: Long?, requiredBytes: Long?, canContinue: Boolean = false): PlayerLoadError {
         val detail = if (freeBytes != null && requiredBytes != null) {
-            "Livre: ${formatBytes(freeBytes)} · necessário: ${formatBytes(requiredBytes)}"
+            "Livre: ${formatBytes(freeBytes)} · ${if (canContinue) "recomendado" else "necessário"}: ${formatBytes(requiredBytes)}"
         } else null
         return PlayerLoadError(
             title = "Pouco espaço no aparelho",
-            message = "O app já limpou o próprio cache, mas o armazenamento continua quase cheio. " +
-                "Libere espaço em Configurações › Aplicativos e tente novamente.",
-            detail = detail
+            message = if (canContinue) {
+                "Dá para assistir, mas o vídeo pode travar e a TV ou o celular pode avisar que o armazenamento " +
+                    "está cheio. Para evitar isso, libere espaço em Configurações › Aplicativos."
+            } else {
+                "O app já limpou o próprio cache, mas o armazenamento continua quase cheio. " +
+                    "Libere espaço em Configurações › Aplicativos e tente novamente."
+            },
+            detail = detail,
+            proceed = ProceedReason.LowStorage.takeIf { canContinue }
         )
+    }
+
+    /** Para tudo e avisa; nada é baixado até o usuário aceitar ou o Wi‑Fi voltar. */
+    private fun holdForMobileData(positionMs: Long? = null) {
+        val request = lastRequest ?: return
+        // Outra falha na tela: o aviso aparece quando tentar de novo.
+        if (casting.value || uiState.value.loadError != null) return
+        prepareJob?.cancel()
+        watchdogJob?.cancel()
+        val player = playbackController.player.takeIf { !uiState.value.isPlaceholderMode }
+        heldPositionMs = positionMs ?: player?.currentPosition ?: 0L
+        heldWhilePlaying = player == null || positionMs != null || player.playWhenReady
+        fail(
+            PlayerLoadError(
+                title = "Usando dados móveis",
+                message = "Este aparelho está sem Wi‑Fi. Assistir agora pode consumir vários GB do seu plano de internet.",
+                proceed = ProceedReason.MobileData
+            )
+        )
+        holdJob = viewModelScope.launch { playbackController.suspendDownload(request.fileId) }
+    }
+
+    /**
+     * Voltou ao Wi‑Fi: continua sozinho, menos se o vídeo já estava pausado. Com o app fora da tela (ex.:
+     * a pessoa foi às Configurações ligar o Wi‑Fi) espera ele voltar, senão tocava por trás.
+     */
+    private fun resumeOnWifi() {
+        if (heldWhilePlaying && !appStopped && mobileDataGate?.shouldWarn == false) resumeFromMobileDataHold()
+    }
+
+    private fun isFullyDownloaded(): Boolean {
+        val snap = playbackController.snapshot.value
+        return !uiState.value.isPlaceholderMode && snap.expectedBytes?.let { it > 0L && snap.downloadedBytes >= it } == true
+    }
+
+    private fun resumeFromMobileDataHold() {
+        val request = lastRequest ?: return
+        if (uiState.value.loadError?.proceed != ProceedReason.MobileData) return
+        heldWhilePlaying = false
+        _uiState.update { it.copy(loadError = null) }
+        prepareJob = viewModelScope.launch {
+            // O cancelamento do download precisa terminar antes do novo pedido.
+            holdJob?.join()
+            if (uiState.value.isPlaceholderMode) {
+                startPrepareLoop(request)
+            } else {
+                playbackController.resumeLocalAt(heldPositionMs)
+                startWatchdog()
+            }
+        }
     }
 
     private fun fail(error: PlayerLoadError) {
         _uiState.update { it.copy(loadError = error, downloadProgress = null, loadingHint = null) }
     }
-
-    private fun now(): Long = android.os.SystemClock.elapsedRealtime()
 
     /** Velocidade de download suavizada (média móvel) a partir de amostras de bytes acumulados. */
     private class SpeedMeter {
@@ -757,12 +867,13 @@ class PlayerScreenViewModelFactory(
     private val streamServer: com.ntv2.app.core.cast.LocalStreamServer? = null,
     private val progressStore: com.ntv2.app.core.player.progress.PlaybackProgressStore? = null,
     private val upNextQueue: com.ntv2.app.feature.media.domain.UpNextQueue? = null,
-    private val partsLookup: com.ntv2.app.core.multipart.PartsLookup? = null
+    private val partsLookup: com.ntv2.app.core.multipart.PartsLookup? = null,
+    private val mobileDataGate: com.ntv2.app.core.network.MobileDataGate? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PlayerScreenViewModel::class.java)) {
-            return PlayerScreenViewModel(playbackController, mediaDetailsCache, networkReady, castManager, streamServer, progressStore, upNextQueue, partsLookup) as T
+            return PlayerScreenViewModel(playbackController, mediaDetailsCache, networkReady, castManager, streamServer, progressStore, upNextQueue, partsLookup, mobileDataGate) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

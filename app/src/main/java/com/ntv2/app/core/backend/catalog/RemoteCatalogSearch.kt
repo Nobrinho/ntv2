@@ -10,6 +10,7 @@ import com.ntv2.app.feature.media.data.index.IndexMovie
 import com.ntv2.app.feature.media.data.index.IndexSeason
 import com.ntv2.app.feature.media.data.index.IndexSeries
 import com.ntv2.app.feature.media.data.index.catalogKey
+import com.ntv2.app.feature.media.data.index.certification
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -224,7 +225,8 @@ private fun parseCatalogMovie(o: JSONObject) = IndexMovie(
     trailerUrl = o.text("trailer_url"),
     director = o.directorText(),
     imdbRating = o.imdbRating(),
-    rtScore = o.rtScore()
+    rtScore = o.rtScore(),
+    certification = o.certification()
 )
 
 private fun parseCatalogSeries(o: JSONObject) = IndexSeries(
@@ -242,6 +244,7 @@ private fun parseCatalogSeries(o: JSONObject) = IndexSeries(
     director = o.directorText(),
     imdbRating = o.imdbRating(),
     rtScore = o.rtScore(),
+    certification = o.certification(),
     seasonInfo = com.ntv2.app.feature.media.data.index.parseSeasonInfo(o.optJSONObject("seasons"))
 )
 

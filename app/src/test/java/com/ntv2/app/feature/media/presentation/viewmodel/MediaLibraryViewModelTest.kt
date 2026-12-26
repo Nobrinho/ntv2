@@ -114,8 +114,10 @@ class MediaLibraryViewModelTest {
         maxRetainedItems: Int = 2_000,
         trailerPreviewSetting: Flow<Boolean> = MutableStateFlow(true),
         trailerPreviewRemote: () -> Boolean = { true },
-        searchIndex: com.ntv2.app.feature.media.data.index.SearchIndexRepository? = null
+        searchIndex: com.ntv2.app.feature.media.data.index.SearchIndexRepository? = null,
+        kidsMaxRating: Flow<Int?>? = null
     ) = MediaLibraryViewModel(
+        kidsMaxRating = kidsMaxRating,
         searchIndexRepository = searchIndex,
         mediaRepository = media,
         channelRepository = FakeChannelRepo(channelsFlow),
@@ -470,6 +472,123 @@ class MediaLibraryViewModelTest {
         assertEquals("series_7", state.homeGrid[1].mediaId)
         assertEquals("https://x/t.jpg", state.homeGrid[1].thumbPath)
         assertEquals(5400, state.homeGrid[0].durationSeconds)
+    }
+
+    @Test
+    fun `busca no perfil infantil esconde filme e serie acima da classificacao`() = runTest(dispatcher) {
+        fun movie(id: Long, rating: String) = com.ntv2.app.feature.media.data.index.IndexMovie(
+            tmdbId = id, title = "tom $id", originalTitle = null, year = null, posterUrl = null,
+            backdropUrl = null, logoUrl = null, overview = null, genres = listOf("Animação"),
+            cast = emptyList(), videoMessageId = id, certification = rating
+        )
+        fun series(id: Long, rating: String) = com.ntv2.app.feature.media.data.index.IndexSeries(
+            tmdbId = id, title = "tom $id", originalTitle = null, posterUrl = null, backdropUrl = null,
+            logoUrl = null, overview = null, genres = listOf("Animação"), seasons = emptyList(),
+            certification = rating
+        )
+        val local = com.ntv2.app.feature.media.data.index.IndexSnapshot(
+            channelId = 1L,
+            movies = listOf(movie(1, "Livre"), movie(2, "16")),
+            series = listOf(series(3, "10"), series(4, "18")),
+            generatedAtMillis = null
+        )
+        val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
+            client = okhttp3.OkHttpClient(),
+            localIndex = { local },
+            refreshLocal = { },
+            ioDispatcher = dispatcher,
+            computeDispatcher = dispatcher
+        )
+        val vm = buildViewModel(FakeMediaRepo(), searchIndex = index, kidsMaxRating = MutableStateFlow(12))
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        vm.onAction(MediaLibraryAction.SearchChanged("tom"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("tom 1"), vm.uiState.value.searchResults.map { it.title })
+        assertEquals(listOf("tom 3"), vm.uiState.value.searchSeries.map { it.title })
+    }
+
+    private fun indexMovie(id: Long, genre: String = "Drama") = com.ntv2.app.feature.media.data.index.IndexMovie(
+        tmdbId = id, title = "f$id", originalTitle = null, year = null, posterUrl = null,
+        backdropUrl = null, logoUrl = null, overview = null, genres = listOf(genre),
+        cast = emptyList(), videoMessageId = id
+    )
+
+    @Test
+    fun `indice que falhou na abertura e chegou depois monta a grade sem reiniciar o app`() = runTest(dispatcher) {
+        var local: com.ntv2.app.feature.media.data.index.IndexSnapshot? = null
+        val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
+            client = okhttp3.OkHttpClient(), localIndex = { local },
+            ioDispatcher = dispatcher, computeDispatcher = dispatcher
+        )
+        val vm = buildViewModel(channelOf(1L), searchIndex = index)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        // Sem índice o canal funciona como um canal comum.
+        assertFalse(vm.uiState.value.catalogChannel)
+        assertTrue(vm.uiState.value.items.isNotEmpty())
+
+        local = com.ntv2.app.feature.media.data.index.IndexSnapshot(1L, listOf(indexMovie(1)), emptyList(), null)
+        assertTrue(index.loadIfMissing())
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.catalogChannel)
+        assertEquals(listOf("f1"), vm.uiState.value.homeGrid.map { it.title })
+    }
+
+    @Test
+    fun `perfil infantil sem nada liberado avisa em vez de deixar a tela vazia`() = runTest(dispatcher) {
+        val local = com.ntv2.app.feature.media.data.index.IndexSnapshot(1L, listOf(indexMovie(1)), emptyList(), null)
+        val index = com.ntv2.app.feature.media.data.index.SearchIndexRepository(
+            client = okhttp3.OkHttpClient(), localIndex = { local },
+            ioDispatcher = dispatcher, computeDispatcher = dispatcher
+        )
+        val kids = MutableStateFlow<Int?>(12)
+        val vm = buildViewModel(channelOf(1L), searchIndex = index, kidsMaxRating = kids)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        assertEquals(
+            com.ntv2.app.feature.media.presentation.state.MediaLibraryEmptyState.NothingForKids,
+            vm.uiState.value.emptyState
+        )
+
+        kids.value = null
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.emptyState)
+    }
+
+    @Test
+    fun `sem canal e canal sem midia mostram cada um o seu estado vazio`() = runTest(dispatcher) {
+        val vm = buildViewModel(FakeMediaRepo())
+        advanceUntilIdle()
+        assertEquals(
+            com.ntv2.app.feature.media.presentation.state.MediaLibraryEmptyState.NoChannelsSelected,
+            vm.uiState.value.emptyState
+        )
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        assertEquals(
+            com.ntv2.app.feature.media.presentation.state.MediaLibraryEmptyState.NoVideosFound,
+            vm.uiState.value.emptyState
+        )
+        assertFalse(vm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `recomendacoes dos detalhes respeitam o perfil infantil`() = runTest(dispatcher) {
+        val media = FakeMediaRepo().apply {
+            listPages = { channelId, _ ->
+                MediaPage(listOf("1" to "Livre", "2" to "10", "3" to "16").map { (id, rating) ->
+                    item("${channelId}_$id", channelId, 600, 1).copy(genres = "Animação", ageRating = rating)
+                }, nextCursor = 0L)
+            }
+        }
+        val vm = buildViewModel(media, kidsMaxRating = MutableStateFlow(12))
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+
+        assertEquals(listOf("1_2"), vm.recommendationsFor("1_1").map { it.mediaId })
     }
 
     @Test

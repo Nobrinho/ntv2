@@ -243,7 +243,7 @@ internal fun AmbientPoster(
  * download de onde parou) e "Voltar". Prende o foco do D-pad nos botões.
  */
 @Composable
-internal fun LoadErrorOverlay(error: PlayerLoadError, onRetry: () -> Unit, onBack: () -> Unit) {
+internal fun LoadErrorOverlay(error: PlayerLoadError, onRetry: () -> Unit, onContinue: () -> Unit, onBack: () -> Unit) {
     val retryFocus = remember { FocusRequester() }
     LaunchedEffect(error) { runCatching { retryFocus.requestFocus() } }
     // Protótipo 24 (YICW7): cartão 400 de largura, surface@95%, contorno warning, raio 20, padding 20, espaço 12;
@@ -297,10 +297,10 @@ internal fun LoadErrorOverlay(error: PlayerLoadError, onRetry: () -> Unit, onBac
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ErrorActionButton(
-                    icon = NbrIcons.RefreshCw,
-                    label = "Tentar novamente",
+                    icon = if (error.proceed != null) NbrIcons.Play else NbrIcons.RefreshCw,
+                    label = if (error.proceed != null) "Continuar mesmo assim" else "Tentar novamente",
                     modifier = Modifier.fillMaxWidth().focusRequester(retryFocus),
-                    onClick = onRetry
+                    onClick = if (error.proceed != null) onContinue else onRetry
                 )
                 ErrorActionButton(
                     icon = NbrIcons.ChevronLeft,

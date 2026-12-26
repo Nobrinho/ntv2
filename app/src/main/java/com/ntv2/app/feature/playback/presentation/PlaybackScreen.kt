@@ -770,6 +770,7 @@ fun PlaybackScreen(
             LoadErrorOverlay(
                 error = error,
                 onRetry = { viewModel.onAction(PlayerScreenAction.RetryLoad) },
+                onContinue = { viewModel.onAction(PlayerScreenAction.ContinueAnyway) },
                 onBack = onBack
             )
         }

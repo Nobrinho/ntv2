@@ -70,6 +70,8 @@ interface AppContainer {
     val tdlibChannelsGateway: TdlibChannelsGateway
     val tdlibMediaGateway: TdlibMediaGateway
     val tdlibPlaybackGateway: TdlibPlaybackGateway
+    val networkMonitor: com.ntv2.app.core.network.NetworkMonitor
+    val mobileDataGate: com.ntv2.app.core.network.MobileDataGate
 
     val telegramAuthDataSource: TelegramAuthDataSource
     val telegramChannelsDataSource: TelegramChannelsDataSource
@@ -185,6 +187,9 @@ class DefaultAppContainer(
     private val pendingFileDeletions: PendingFileDeletions by lazy {
         SharedPrefsPendingFileDeletions(appContext)
     }
+
+    override val networkMonitor by lazy { com.ntv2.app.core.network.NetworkMonitor(appContext) }
+    override val mobileDataGate by lazy { com.ntv2.app.core.network.MobileDataGate(networkMonitor.state) }
 
     // Todo vídeo que ganha bytes no disco fica registrado até ser apagado (limpeza de órfãos).
     override val tdlibPlaybackGateway: TdlibPlaybackGateway by lazy {
@@ -333,7 +338,7 @@ class DefaultAppContainer(
     }
 
     override val videoPrefetcher: com.ntv2.app.core.player.prefetch.VideoPrefetcher by lazy {
-        com.ntv2.app.core.player.prefetch.TdlibVideoPrefetcher(tdlibPlaybackGateway)
+        com.ntv2.app.core.player.prefetch.TdlibVideoPrefetcher(tdlibPlaybackGateway) { !mobileDataGate.shouldWarn }
     }
 
     override val castManager: com.ntv2.app.core.cast.CastManager by lazy {

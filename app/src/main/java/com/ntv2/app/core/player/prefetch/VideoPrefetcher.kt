@@ -19,13 +19,15 @@ interface VideoPrefetcher {
 }
 
 class TdlibVideoPrefetcher(
-    private val gateway: TdlibPlaybackGateway
+    private val gateway: TdlibPlaybackGateway,
+    /** false nos dados móveis ainda não aceitos: não gasta a franquia antes do aviso do player. */
+    private val allowed: () -> Boolean = { true }
 ) : VideoPrefetcher {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun prefetch(fileId: Int) {
-        if (fileId <= 0) return
+        if (fileId <= 0 || !allowed()) return
         scope.launch {
             // Prioridade baixa (o player pede 32): não disputa com uma reprodução em andamento.
             runCatching { gateway.requestChunk(fileId, 0L, PREFETCH_BYTES, PREFETCH_PRIORITY) }

@@ -41,6 +41,13 @@ object StreamProfiles {
     /** Folga exigida além do tamanho do filme para dispensar a janela de disco. */
     const val FULL_FILE_HEADROOM_BYTES = 256L * MB
 
+    /** Disco usado além das janelas: início e fim fixados (16 + 32 MB) e o trecho à espera de ser liberado (32 + 8). */
+    const val WINDOW_OVERHEAD_BYTES = 88L * MB
+
+    /** Pouco espaço: menor janela à frente, e folga mínima atrás além do buffer da RAM. */
+    private const val TIGHT_AHEAD_BYTES = 32L * MB
+    private const val TIGHT_BEHIND_MARGIN_BYTES = 8L * MB
+
     fun estimateBytesPerSecond(expectedBytes: Long, durationMs: Long): Long {
         if (expectedBytes <= 0L || durationMs < 60_000L) return FALLBACK_BYTES_PER_SECOND
         return (expectedBytes * 1000L / durationMs).coerceIn(MB / 8, MAX_BYTES_PER_SECOND)
@@ -62,6 +69,18 @@ object StreamProfiles {
         val behind = (ramBufferBytes + bps * BEHIND_SECONDS).coerceIn(MIN_KEEP_BEHIND_BYTES, MAX_KEEP_BEHIND_BYTES)
         val fitsWhole = freeBytes != null && expectedBytes > 0L &&
             freeBytes - downloadFloor >= expectedBytes + FULL_FILE_HEADROOM_BYTES
+        // Janelas normais não cabem: encolhe as duas para o que há. Sem isso o download parava no piso
+        // antes de o trecho já visto poder ser liberado, e o filme travava com espaço ainda recuperável.
+        val room = freeBytes?.let { it - downloadFloor - WINDOW_OVERHEAD_BYTES }
+        if (!fitsWhole && room != null && ahead + behind > room) {
+            val tightBehind = (room * 2 / 3).coerceIn(ramBufferBytes + TIGHT_BEHIND_MARGIN_BYTES, behind)
+            return StreamProfile(
+                bytesPerSecond = bps,
+                aheadWindowBytes = (room - tightBehind).coerceIn(TIGHT_AHEAD_BYTES, ahead),
+                keepBehindBytes = tightBehind,
+                diskWindowEnabled = true
+            )
+        }
         return StreamProfile(
             bytesPerSecond = bps,
             aheadWindowBytes = ahead,

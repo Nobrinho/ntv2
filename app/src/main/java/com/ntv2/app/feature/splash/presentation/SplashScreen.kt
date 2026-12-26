@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +70,8 @@ private const val RING_START = 0.8f
 private const val RING_END = 1.9f
 private const val LINE_START = 1.0f
 private const val LINE_END = 1.6f
+private const val GREETING_START = 1.1f
+private const val GREETING_END = 1.6f
 private const val TOTAL = 3.0f
 private const val FADE_OUT = 0.3f
 
@@ -147,6 +150,7 @@ fun SplashScreen(ready: Boolean, onFinished: () -> Unit) {
     val sweepP = { easeInOutCubic(seg(t.value, SWEEP_START, SWEEP_END)) }
     val ringP = { easeOutCubic(seg(t.value, RING_START, RING_END)) }
     val lineP = { easeOutCubic(seg(t.value, LINE_START, LINE_END)) }
+    val greetingP = { easeOutCubic(seg(t.value, GREETING_START, GREETING_END)) }
     val breatheP = { easeInOutSine(seg(t.value, WIPE_END, TOTAL)) }
     val outP = { easeOutCubic(seg(t.value, TOTAL - FADE_OUT, TOTAL)) }
     val loadP = { bar.value }
@@ -154,6 +158,7 @@ fun SplashScreen(ready: Boolean, onFinished: () -> Unit) {
     val tv = rememberAdaptiveLayoutInfo().useTvLayout
     // Largura da marca na tela: na TV a metade da do celular (ocupava quase metade da tela).
     val logoFraction = if (tv) 0.21f else 0.42f
+    val greeting = remember { newYearGreeting() }
 
     Box(
         modifier = Modifier
@@ -175,6 +180,7 @@ fun SplashScreen(ready: Boolean, onFinished: () -> Unit) {
             val glow = glowP()
             val ring = ringP()
             val line = lineP()
+            if (greeting != null) drawFireworks(t.value)
             val c = center
             val side = size.width * logoFraction
             val glowR = side * 1.25f
@@ -258,6 +264,24 @@ fun SplashScreen(ready: Boolean, onFinished: () -> Unit) {
                     }
                 }
         )
+        // Mesma caixa da logo, para o texto ficar logo abaixo da linha de acento em qualquer tela.
+        if (greeting != null) {
+            Box(Modifier.fillMaxWidth(logoFraction).aspectRatio(1f), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    greeting,
+                    style = NbrType.Hero,
+                    color = BrandColors.TextPrimary,
+                    softWrap = false,
+                    modifier = Modifier
+                        .wrapContentWidth(unbounded = true)
+                        .graphicsLayer {
+                            val p = greetingP()
+                            alpha = p
+                            translationY = size.height + 28.dp.toPx() + 12.dp.toPx() * (1f - p)
+                        }
+                )
+            }
+        }
         // Rodapé: celular padding inferior 72, gap 16, texto 13 e barra 140×4; TV (÷2) 48, gap 10, 12 e 180×3.
         Column(
             modifier = Modifier

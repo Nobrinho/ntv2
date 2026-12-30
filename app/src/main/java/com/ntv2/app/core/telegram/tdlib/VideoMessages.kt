@@ -79,8 +79,11 @@ internal fun isVideoDocument(fileName: String?, mimeType: String?): Boolean {
     if (mime.startsWith("video/") || mime.contains("matroska")) return true
     val genericMime = mime.isEmpty() || mime == "application/octet-stream"
     val name = fileName.orEmpty().trim()
-    val logicalName = PartName.parse(name)?.baseName ?: name
-    return genericMime && VIDEO_EXTENSION_REGEX.containsMatchIn(logicalName)
+    val part = PartName.parse(name)
+    val logicalName = part?.baseName ?: name
+    // Só partes reconhecidas aceitam a extensão sanitizada (_mkv, _mp4 etc.).
+    val videoName = if (part != null) logicalName.replace(Regex("_([a-zA-Z0-9]+)$"), ".$1") else logicalName
+    return genericMime && VIDEO_EXTENSION_REGEX.containsMatchIn(videoName)
 }
 
 /**
@@ -130,3 +133,7 @@ internal object MessagePageMerge {
         return Selection(page, 0L)
     }
 }
+
+/** Busca por vizinhos só serve para capas/textos legados, nunca para um documento rejeitado. */
+internal fun canResolveVideoNearPoster(content: TdApi.MessageContent?): Boolean =
+    content is TdApi.MessagePhoto || content is TdApi.MessageText

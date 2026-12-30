@@ -1,11 +1,28 @@
-name: APK de teste - correção Harry Potter
+name: Publicar atualização do NTV
+
 on:
+  push:
+    tags:
+      - "v*"
+  # Manual: em "Use workflow from" escolha a TAG (ex.: v0.12.8), não a main; numa branch a checagem da versão recusa.
   workflow_dispatch:
+
 permissions:
-  contents: read
+  actions: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "release-${{ github.ref }}"
+  cancel-in-progress: false
+
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - name: Baixar código
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,17 +59,122 @@ jobs:
             -PtelegramApiId="$TELEGRAM_API_ID" \
             -PtelegramApiHash="$TELEGRAM_API_HASH"
 
+      - name: Preparar APK e manifesto
+        id: metadata
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          METADATA=app/build/outputs/apk/release/output-metadata.json
+          SOURCE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          test -f "$SOURCE_APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$SOURCE_APK"
+          VERSION_CODE=$(jq -r '.elements[0].versionCode' "$METADATA")
+          VERSION_NAME=$(jq -r '.elements[0].versionName' "$METADATA")
+          if [ "$RELEASE_TAG" != "v$VERSION_NAME" ]; then
+            echo "::error::A tag $RELEASE_TAG não bate com o versionName $VERSION_NAME do app/build.gradle.kts (esperado v$VERSION_NAME)." >&2
+            exit 1
+          fi
+          PREVIOUS_MANIFEST="$RUNNER_TEMP/previous-update.json"
+          PREVIOUS_STATUS=$(curl --silent --show-error --location \
+            --output "$PREVIOUS_MANIFEST" --write-out '%{http_code}' \
+            "https://nobrinho.github.io/ntv2/update.json")
+          case "$PREVIOUS_STATUS" in
+            200)
+              PREVIOUS_CODE=$(jq -er '.versionCode | numbers' "$PREVIOUS_MANIFEST")
+              ;;
+            404)
+              PREVIOUS_CODE=0
+              ;;
+            *)
+              echo "Não foi possível consultar a versão publicada (HTTP $PREVIOUS_STATUS)." >&2
+              exit 1
+              ;;
+          esac
+          if [ "$VERSION_CODE" -le "$PREVIOUS_CODE" ]; then
+            echo "::error::versionCode $VERSION_CODE precisa ser maior que o publicado ($PREVIOUS_CODE). Aumente versionCode no app/build.gradle.kts." >&2
+            exit 1
+          fi
+          APK_NAME="nbr-play-$VERSION_NAME.apk"
+          cp "$SOURCE_APK" "$APK_NAME"
+          # Cópia com nome fixo: releases/latest/download/ntv.apk sempre aponta para a versão mais
+          # recente (link da página de instalação e do app Downloader nas TVs).
+          cp "$SOURCE_APK" ntv.apk
+          # Mapping do R8 deste build exato: traduz stack traces ofuscados de crashes da release.
+          MAPPING_NAME="mapping-$VERSION_NAME.txt"
+          cp app/build/outputs/mapping/release/mapping.txt "$MAPPING_NAME"
+          APK_SIZE=$(stat -c%s "$APK_NAME")
+          APK_SHA256=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
+          DOWNLOAD_URL="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG/$APK_NAME"
+          jq -n \
+            --arg applicationId "com.ntv2.app" \
+            --argjson versionCode "$VERSION_CODE" \
+            --arg versionName "$VERSION_NAME" \
+            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg downloadUrl "$DOWNLOAD_URL" \
+            --argjson sizeBytes "$APK_SIZE" \
+            --arg sha256 "$APK_SHA256" \
+            '{
+              schemaVersion: 1,
+              applicationId: $applicationId,
+              versionCode: $versionCode,
+              versionName: $versionName,
+              minimumAndroidSdk: 23,
+              publishedAt: $publishedAt,
+              downloadUrl: $downloadUrl,
+              sizeBytes: $sizeBytes,
+              sha256: $sha256,
+              required: false,
+              minimumSupportedVersionCode: 4,
+              notes: ["Atualização do NTV " + $versionName]
+            }' > update.json
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "mapping_name=$MAPPING_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Disponibilizar APK assinado para teste USB
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Criar GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_NAME: ${{ steps.metadata.outputs.apk_name }}
+          MAPPING_NAME: ${{ steps.metadata.outputs.mapping_name }}
+        # Reexecutável: se a Release desta tag já existe (ex.: o deploy do Pages falhou e o job foi
+        # rodado de novo), só substitui os arquivos em vez de falhar com "release already exists".
+        run: |
+          if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json "$MAPPING_NAME" --clobber
+          else
+            gh release create "${{ github.ref_name }}" "$APK_NAME" ntv.apk update.json "$MAPPING_NAME" --generate-notes --verify-tag
+          fi
+
+      - name: Validar arquivo publicado
+        env:
+          APK_NAME: ${{ steps.metadata.outputs.apk_name }}
+        run: |
+          EXPECTED=$(jq -r '.sha256' update.json)
+          curl --fail --location --retry 5 \
+            "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/$APK_NAME" \
+            --output published.apk
+          test "$(sha256sum published.apk | cut -d' ' -f1)" = "$EXPECTED"
+
+      - name: Preparar GitHub Pages
+        run: |
+          mkdir pages
+          cp -R site/. pages/
+          cp update.json pages/update.json
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+
+      - name: Enviar conteúdo do Pages
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          name: ntv-harry-potter-teste-usb
-          path: app/build/outputs/apk/release/*.apk
-          retention-days: 3
-      - name: Relatórios de testes
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          path: pages
+          # Nome por tentativa: um re-run não duplica o artefato (deploy-pages recusa 2 iguais).
+          name: github-pages-${{ github.run_attempt }}
+
+      - name: Publicar manifesto estável
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
-          name: testes-harry-potter
-          path: app/build/reports/tests/testDebugUnitTest
-          retention-days: 3
+          artifact_name: github-pages-${{ github.run_attempt }}

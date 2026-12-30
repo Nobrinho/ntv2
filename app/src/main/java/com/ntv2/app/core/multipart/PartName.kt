@@ -19,7 +19,8 @@ data class PartName(val baseName: String, val index: Int, val total: Int) {
         /** Menos que isso não é um arquivo dividido. */
         const val MIN_PARTS = 2
 
-        private val REGEX = Regex("^(.+)\\.part(\\d+)of(\\d+)$", RegexOption.IGNORE_CASE)
+        // O Telegram pode trocar os pontos por sublinhados no nome recebido.
+        private val REGEX = Regex("^(.+)[._]part(\\d+)of(\\d+)$", RegexOption.IGNORE_CASE)
 
         /** Interpreta [fileName]; null se não for nome de parte ou se índice/total forem inválidos. */
         fun parse(fileName: String?): PartName? {

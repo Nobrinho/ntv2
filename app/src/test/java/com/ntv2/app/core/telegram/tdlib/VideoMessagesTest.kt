@@ -43,6 +43,28 @@ class VideoMessagesTest {
         assertFalse(isVideoDocument("Filme.mkv.part01of02", "application/zip"))
     }
 
+    @Test
+    fun `Harry Potter sanitizado continua sendo video dividido`() {
+        val name = "Harry_Potter_S01E01_O_Menino_Que_Sobreviveu_2160p_WEB_DL_mkv_part01of02"
+        val first = docMessage(name)
+        assertTrue(isVideoMessage(first))
+        assertEquals(1, videoFileOf(first)?.part?.index)
+        assertEquals(2, videoFileOf(first)?.part?.total)
+        assertTrue(isContinuationPart(docMessage(name.replace("part01", "part02"))))
+        assertFalse(isVideoDocument(name, "application/zip"))
+        assertFalse(isVideoDocument("backup_zip_part01of02", "application/octet-stream"))
+        assertFalse(isVideoDocument("arquivo_mkv", "application/octet-stream"))
+    }
+
+    @Test
+    fun `documento rejeitado nao pode resolver um filme vizinho`() {
+        assertFalse(canResolveVideoNearPoster(docMessage("arquivo_desconhecido")))
+        assertFalse(canResolveVideoNearPoster(null))
+        assertFalse(canResolveVideoNearPoster(TdApi.MessageVideo()))
+        assertTrue(canResolveVideoNearPoster(TdApi.MessagePhoto()))
+        assertTrue(canResolveVideoNearPoster(TdApi.MessageText()))
+    }
+
     private fun docMessage(fileName: String, mime: String = "application/octet-stream"): TdApi.MessageDocument =
         TdApi.MessageDocument().apply {
             document = TdApi.Document().apply {

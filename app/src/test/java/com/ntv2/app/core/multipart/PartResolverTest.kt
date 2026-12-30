@@ -13,6 +13,25 @@ class PartResolverTest {
     private fun anchor(name: String) = PartName.parse(name)!!
 
     @Test
+    fun `Harry Potter usa suas partes sanitizadas e nunca o Digger vizinho`() {
+        val ep1 = "Harry_Potter_S01E01_O_Menino_Que_Sobreviveu_2160p_WEB_DL_mkv"
+        val ep2 = "Harry_Potter_S01E02_O_Chapéu_Seletor_2160p_WEB_DL_mkv"
+        val candidates = listOf(
+            cand(12233, "Digger (2026) [1080p].mp4", 3379164092L),
+            cand(12234, "${ep2}_part02of02", 3825681911L),
+            cand(12235, "${ep2}_part01of02", 3825681911L),
+            cand(12236, "${ep1}_part02of02", 3748189080L),
+            cand(12237, "${ep1}_part01of02", 3748189081L)
+        )
+        for ((base, ids) in listOf(ep1 to listOf(12237L, 12236L), ep2 to listOf(12235L, 12234L))) {
+            val group = PartResolver.resolve(anchor("${base}_part01of02"), ids.first(), candidates)
+            assertTrue(group.isComplete)
+            assertEquals(ids, group.parts.map { it.messageId })
+            assertFalse(group.parts.any { it.messageId == 12233L })
+        }
+    }
+
+    @Test
     fun `junta as partes do filme ignorando mensagens de outros arquivos`() {
         val candidates = listOf(
             cand(10, "f.mkv.part01of03"),

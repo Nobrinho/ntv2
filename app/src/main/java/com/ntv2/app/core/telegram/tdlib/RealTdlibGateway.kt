@@ -644,7 +644,8 @@ class RealTdlibGateway(
         val tdMessageId = if (messageId in 1..0xFFFFF) messageId shl 20 else messageId
         val direct = send(TdApi.GetMessage(chatId, tdMessageId)) as? TdApi.Message
         val found = direct?.takeIf { isVideoMessage(it.content) }
-            ?: findVideoNearPoster(chatId, tdMessageId)
+            ?: direct?.takeIf { canResolveVideoNearPoster(it.content) }
+                ?.let { findVideoNearPoster(chatId, tdMessageId) }
             ?: return null
         // Filme dividido: o índice pode apontar para qualquer parte; o filme é representado pela 1ª.
         val videoMsg = firstPartMessage(found) ?: return null

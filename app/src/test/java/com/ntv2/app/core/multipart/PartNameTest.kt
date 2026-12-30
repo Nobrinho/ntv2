@@ -19,6 +19,14 @@ class PartNameTest {
     }
 
     @Test
+    fun `interpreta nomes sanitizados retornados pelo Telegram`() {
+        assertEquals(PartName("Harry_Potter_S01E01_mkv", 1, 2), PartName.parse("Harry_Potter_S01E01_mkv_part01of02"))
+        assertEquals(PartName("Harry_Potter_S01E02_mkv", 2, 2), PartName.parse("Harry_Potter_S01E02_mkv_PART02OF02"))
+        assertNull(PartName.parse("a_mkv_part00of02"))
+        assertNull(PartName.parse("a_mkv_part03of02"))
+    }
+
+    @Test
     fun `rejeita o que nao e parte`() {
         assertNull(PartName.parse(null))
         assertNull(PartName.parse(""))

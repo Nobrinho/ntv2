@@ -1,10 +1,9 @@
 package com.ntv2.app.feature.media.presentation.viewmodel
 
 import com.ntv2.app.feature.media.domain.MediaItemSummary
+import com.ntv2.app.feature.media.domain.tdlibMessageId
 
 /** Conversores puros do índice de catálogo (v2) para os modelos da Biblioteca. */
-
-internal fun tdlibMessageId(messageId: Long): Long = if (messageId in 1..0xFFFFF) messageId shl 20 else messageId
 
 internal fun com.ntv2.app.feature.media.data.index.IndexMovie.toSummary(
     channelId: Long,
@@ -108,4 +107,4 @@ internal fun com.ntv2.app.feature.media.data.index.IndexSeries.toSeriesSummary(
                 posterUrl = info?.posterUrl
             )
         }
-    )
+    ).also(com.ntv2.app.feature.media.domain.EpisodeInfos::register)

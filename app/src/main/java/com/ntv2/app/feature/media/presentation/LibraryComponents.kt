@@ -46,6 +46,9 @@ import com.ntv2.app.core.ui.BrandColors
 import com.ntv2.app.core.ui.BrandShapes
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
+import com.ntv2.app.feature.settings.presentation.durationLabel
 
 /**
  * Topo da Biblioteca: filtros (Tudo/Filmes/Séries) à esquerda; pílula do canal (abre o seletor) e
@@ -59,6 +62,10 @@ internal fun LibraryHeader(
     modifier: Modifier = Modifier,
     /** Celular: espaçamento menor e pílula do canal mais estreita para os filtros caberem. */
     compact: Boolean = false,
+    /** Duração mínima ao lado do canal; null = sem o filtro (canal organizado). */
+    minDurationMinutes: Int? = null,
+    durationFocus: FocusRequester = FocusRequester.Default,
+    onDurationClick: () -> Unit = {},
     filters: @Composable () -> Unit
 ) {
     Row(
@@ -67,8 +74,15 @@ internal fun LibraryHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f)) { filters() }
+        if (minDurationMinutes != null && channelName.isNotBlank()) {
+            HeaderPill(
+                if (minDurationMinutes <= 0) durationLabel(0) else "$minDurationMinutes+ min",
+                Modifier.focusRequester(durationFocus), maxWidth = 140.dp, icon = NbrIcons.Timer,
+                iconDescription = "Duração mínima", onClick = onDurationClick
+            )
+        }
         if (channelName.isNotBlank()) {
-            ChannelPill(channelName, Modifier.focusRequester(channelFocus), maxWidth = if (compact) 116.dp else 180.dp, onClick = onChannelClick)
+            HeaderPill(channelName, Modifier.focusRequester(channelFocus).tourTarget(TourTarget.Channel), maxWidth = if (compact) 116.dp else 180.dp, onClick = onChannelClick)
         }
         // Perfil atual (protótipo 45/66): avatar 36 dp que abre a troca de perfil; no infantil, selo violeta.
         val profiles = com.ntv2.app.core.profiles.LocalProfileActions.current
@@ -78,6 +92,7 @@ internal fun LibraryHeader(
             val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
             Box(
                 Modifier
+                    .tourTarget(TourTarget.Profile)
                     .onFocusChanged { focused = it.isFocused }
                     .focusZoom(focus)
                     .clip(BrandShapes.Sm)
@@ -95,9 +110,16 @@ internal fun LibraryHeader(
     }
 }
 
-/** Pílula "Canal atual": 36 dp, fundo translúcido, borda sutil, nome 13 semibold + seta. Foco igual aos chips. */
+/** Pílula do topo (canal, duração mínima): 36 dp, fundo translúcido, borda sutil, nome 13 semibold + seta. Foco igual aos chips. */
 @Composable
-private fun ChannelPill(name: String, modifier: Modifier, maxWidth: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun HeaderPill(
+    name: String,
+    modifier: Modifier,
+    maxWidth: androidx.compose.ui.unit.Dp,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconDescription: String? = null,
+    onClick: () -> Unit
+) {
     val shape = BrandShapes.Pill
     var focused by remember { mutableStateOf(false) }
     val focus = rememberFocusFraction(focused, com.ntv2.app.core.ui.LocalAnimationsEnabled.current)
@@ -115,6 +137,7 @@ private fun ChannelPill(name: String, modifier: Modifier, maxWidth: androidx.com
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) Icon(icon, contentDescription = iconDescription, tint = BrandColors.TextSecondary, modifier = Modifier.size(14.dp))
         Text(
             name,
             style = NbrType.Chip,

@@ -168,6 +168,7 @@ internal fun MovieDetailsOverlay(
         runCatching { contentScroll.scrollTo(0) }
     }
 
+    com.ntv2.app.core.ui.tour.TourTipHere(com.ntv2.app.core.ui.tour.TourTip.Movie, !playLoading && !trailerOpen && !reporting)
     // trapFocus: a grade continua composta por trás — o foco não pode escapar para ela.
     FocusGlideScope(Modifier.fillMaxSize()) {
     BoxWithConstraints(

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.ntv2.app.feature.channels.domain.ChannelRepository
 import com.ntv2.app.feature.channels.domain.ChannelSummary
 import com.ntv2.app.feature.media.domain.MediaItemSummary
+import com.ntv2.app.feature.media.domain.tdlibMessageId
 import com.ntv2.app.core.player.progress.PlaybackProgressStore
 import com.ntv2.app.core.player.progress.PlaybackProgressPolicy
 import com.ntv2.app.core.player.progress.WatchedItem
@@ -160,7 +161,11 @@ class MediaLibraryViewModel(
             series = series,
             homeGrid = homeGrid,
             emptyState = if (allHidden) MediaLibraryEmptyState.NothingForKids else state.emptyState,
-            continueWatching = state.continueWatching.filter(::ok),
+            // Card de série traz os próprios gêneros: o episódio pode não estar no cache de detalhes.
+            continueWatching = state.continueWatching.filter { c ->
+                if (c.seriesTmdbId == null) ok(c)
+                else com.ntv2.app.feature.media.domain.KidsFilter.allows(c.genres.joinToString(","), c.ageRating, max)
+            },
             myList = state.myList.filter(::ok),
             history = state.history.filter { ok(it.card) },
             recommendations = state.recommendations.filter(::ok),
@@ -313,7 +318,7 @@ class MediaLibraryViewModel(
     private suspend fun syncCatalogForRefresh() {
         val repo = searchIndexRepository ?: return
         try {
-            withTimeoutOrNull(CATALOG_REFRESH_TIMEOUT_MS) { withContext(ioDispatcher) { repo.refresh() } }
+            withTimeoutOrNull(CATALOG_REFRESH_TIMEOUT_MS) { withContext(ioDispatcher) { repo.refresh(byUser = true) } }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -414,6 +419,10 @@ class MediaLibraryViewModel(
                 viewModelScope.launch { settingsRepository.updateActiveChannelId(action.channelId) }
             }
 
+            is MediaLibraryAction.SetMinDuration -> {
+                viewModelScope.launch { settingsRepository.updateMinDurationMinutes(action.minutes) }
+            }
+
             is MediaLibraryAction.VideoFocused -> {
                 _uiState.update { it.copy(lastFocusedMediaId = action.mediaId) }
             }
@@ -446,11 +455,20 @@ class MediaLibraryViewModel(
             is MediaLibraryAction.OpenVideo -> {
                 // O player assume o arquivo: o pré-download não é mais cancelado.
                 prefetching.remove(action.media.mediaId)
-                openVideo(action.media)
+                // Episódio vai com os seguintes, senão o próximo automático não funciona.
+                val ref = episodeOf(action.media.mediaId)
+                // Mantém o id pedido: é nele que a posição está salva (Bot API ou TDLib).
+                if (ref != null) onAction(MediaLibraryAction.OpenEpisode(ref.episode.copy(mediaId = action.media.mediaId), ref.following))
+                else openVideo(action.media)
             }
             is MediaLibraryAction.OpenEpisode -> {
                 val saved = _uiState.value.episodeProgress[action.summary.mediaId] ?: 0f
-                openVideo(action.summary.toCard(0L).copy(progress = saved))
+                val card = action.summary.toCard(0L)
+                if (action.restart) viewModelScope.launch {
+                    // Limpa ANTES de navegar: o player lê a posição salva ao preparar.
+                    withContext(ioDispatcher) { runCatching { progressStore.clear(card.mediaId) } }
+                    openVideo(card)
+                } else openVideo(card.copy(progress = saved))
                 registerUpNext(action.summary.mediaId, action.following)
             }
             is MediaLibraryAction.RestartVideo -> {
@@ -477,23 +495,32 @@ class MediaLibraryViewModel(
             is MediaLibraryAction.ReportMedia -> {
                 val media = action.media
                 val details = mediaDetailsCache.get(media.mediaId)
-                val report = com.ntv2.app.feature.media.data.report.MediaReport(
+                sendReport(
+                    com.ntv2.app.feature.media.data.report.MediaReport(
+                        reason = action.reason.code,
+                        reasonLabel = action.reason.label,
+                        title = details?.title ?: media.title,
+                        year = details?.year,
+                        channelName = media.channelName,
+                        mediaId = media.mediaId,
+                        note = action.note
+                    ),
+                    action.onResult
+                )
+            }
+
+            is MediaLibraryAction.ReportEpisode -> sendReport(
+                com.ntv2.app.feature.media.data.report.MediaReport(
                     reason = action.reason.code,
                     reasonLabel = action.reason.label,
-                    title = details?.title ?: media.title,
-                    year = details?.year,
-                    channelName = media.channelName,
-                    mediaId = media.mediaId,
+                    title = action.title,
+                    year = action.episode.year,
+                    channelName = action.episode.channelTitle,
+                    mediaId = action.episode.mediaId,
                     note = action.note
-                )
-                viewModelScope.launch {
-                    val outcome = withContext(ioDispatcher) {
-                        mediaReporter?.send(report) ?: com.ntv2.app.feature.media.data.report.ReportOutcome.Failed
-                    }
-                    android.util.Log.i("NtvReport", "reporte ${action.reason.name} mídia=${media.mediaId} resultado=$outcome")
-                    action.onResult(outcome)
-                }
-            }
+                ),
+                action.onResult
+            )
 
             is MediaLibraryAction.ToggleFavorite -> toggleFavorite(action.media)
             is MediaLibraryAction.ToggleSeriesFavorite -> toggleFavorite(action.series.toRecommendationCard())
@@ -589,9 +616,15 @@ class MediaLibraryViewModel(
                 }
         }
         viewModelScope.launch {
-            settingsRepository.minDurationMinutes.collect { minDuration ->
+            var changed = false // o 1º valor é só a leitura do ajuste salvo
+            // O DataStore reemite a cada gravação de qualquer ajuste: só interessa quando o tempo muda.
+            settingsRepository.minDurationMinutes.distinctUntilChanged().collect { minDuration ->
                 _uiState.update { it.copy(minDurationMinutes = minDuration) }
-                projectSections()
+                projectSections().join()
+                // Filtro mais alto pode deixar a grade quase vazia: completa com as próximas páginas do canal.
+                val state = _uiState.value
+                if (changed && !state.catalogChannel && state.items.size < pageSize) state.activeChannelId?.let { loadMore(it) }
+                changed = true
             }
         }
         viewModelScope.launch {
@@ -809,6 +842,19 @@ class MediaLibraryViewModel(
         }
     }
 
+    private fun sendReport(
+        report: com.ntv2.app.feature.media.data.report.MediaReport,
+        onResult: (com.ntv2.app.feature.media.data.report.ReportOutcome) -> Unit
+    ) {
+        viewModelScope.launch {
+            val outcome = withContext(ioDispatcher) {
+                mediaReporter?.send(report) ?: com.ntv2.app.feature.media.data.report.ReportOutcome.Failed
+            }
+            android.util.Log.i("NtvReport", "reporte ${report.reason} mídia=${report.mediaId} resultado=$outcome")
+            onResult(outcome)
+        }
+    }
+
     private fun openVideo(media: MediaCardUi) {
         telemetry?.log(com.ntv2.app.core.backend.telemetry.TelemetryEvents.MEDIA_OPEN, mapOf("media_id" to media.mediaId))
         recordOpened(media)
@@ -854,7 +900,7 @@ class MediaLibraryViewModel(
                 runCatching { mediaRepository.getVideoByMessage(media.channelId, media.channelName, messageId) }.getOrNull()
             }
             if (resolved == null || resolved.fileId == 0) {
-                _uiState.update { it.copy(isOpeningVideo = false, openVideoFailed = true) }
+                _uiState.update { it.copy(isOpeningVideo = false, openVideoFailed = true, openVideoFailureText = null) }
                 return@launch
             }
             // O índice aponta para uma parte de filme dividido: acha as outras antes de tocar.
@@ -1504,7 +1550,11 @@ class MediaLibraryViewModel(
     private suspend fun resumeFraction(mediaId: String): Float = withContext(ioDispatcher) {
         runCatching {
             val saved = progressStore.savedPositions(listOf(mediaId))[mediaId] ?: 0L
+            // Duração do histórico: a fração assistida não serve aqui, ela não baixa ao rever um título.
+            val duration = if (saved <= 0L) 0L
+                else progressStore.history().firstOrNull { it.mediaId == mediaId }?.durationMs ?: 0L
             if (saved <= 0L) 0f
+            else if (duration > 0L) (saved.toFloat() / duration).coerceIn(0.01f, 0.99f)
             else (progressStore.watchedFractions(listOf(mediaId))[mediaId] ?: 0.01f).coerceIn(0.01f, 0.99f)
         }.getOrDefault(0f)
     }
@@ -1547,17 +1597,13 @@ class MediaLibraryViewModel(
     /** Observa o histórico: projeta a trilha "Continuar assistindo" e a lista completa do Histórico. */
     private fun observeContinueWatching() {
         viewModelScope.launch {
-            progressStore.observeHistory().collect { items ->
+            // O índice pode carregar depois do histórico: as séries novas reagrupam a trilha.
+            val seriesChanges = _uiState.map { it.series }.distinctUntilChanged { a, b -> a === b }
+            kotlinx.coroutines.flow.combine(progressStore.observeHistory(), seriesChanges) { items, series -> items to series }.collect { (items, series) ->
                 // O Room reemite o histórico a cada gravação de progresso (durante a reprodução): montar
                 // os cards fora da Main e só recalcular recomendações quando o conjunto realmente mudar.
                 val (cont, history) = withContext(computeDispatcher) {
-                    items.asSequence()
-                        .filter { !it.completed }
-                        .filter { it.lastPositionMs >= PlaybackProgressPolicy.MIN_POSITION_MS }
-                        .filter { it.durationMs <= 0L || it.lastPositionMs < it.durationMs - PlaybackProgressPolicy.END_GUARD_MS }
-                        .take(20)
-                        .map { it.toContinueCard() }
-                        .toList() to
+                    continueEntries(items, episodeLookup(series)).map { it.toCard() } to
                         items.map {
                             com.ntv2.app.feature.media.presentation.state.HistoryEntryUi(
                                 card = it.toContinueCard(),
@@ -1584,7 +1630,9 @@ class MediaLibraryViewModel(
 
     private fun recomputeRecommendations() {
         val taste = RecommendationEngine.buildTaste(favoriteGenresRaw, historyGenresRaw)
-        if (taste.isEmpty()) {
+        // Canal de terceiros não mostra a trilha: não pontua o catálogo dele à toa.
+        if (taste.isEmpty() || !_uiState.value.ownChannel) {
+            recommendJob?.cancel()
             if (_uiState.value.recommendations.isNotEmpty()) _uiState.update { it.copy(recommendations = emptyList()) }
             return
         }
@@ -1705,6 +1753,46 @@ class MediaLibraryViewModel(
         }
     }
 
+    /** Índice de episódios das séries atuais; refeito só quando a lista de séries muda. */
+    @Volatile private var episodeLookupCache: Pair<List<com.ntv2.app.feature.media.domain.SeriesSummary>, EpisodeLookup>? = null
+
+    private fun episodeLookup(series: List<com.ntv2.app.feature.media.domain.SeriesSummary>): EpisodeLookup {
+        episodeLookupCache?.let { (s, lookup) -> if (s === series) return lookup }
+        return EpisodeLookup(series).also { episodeLookupCache = series to it }
+    }
+
+    private fun episodeOf(mediaId: String): EpisodeRef? = episodeLookup(_uiState.value.series).find(mediaId)
+
+    /** Série (tmdbId) do episódio, se ele estiver no índice do canal ativo; null para filme. */
+    fun seriesIdOf(mediaId: String): Long? = episodeOf(mediaId)?.series?.tmdbId
+
+    private fun ContinueEntry.toCard(): MediaCardUi {
+        val ref = episode ?: return item.toContinueCard()
+        val ep = ref.episode
+        val series = ref.series
+        val isWatchedEpisode = mediaId == item.mediaId
+        return MediaCardUi(
+            mediaId = mediaId,
+            channelId = ep.channelId,
+            channelName = ep.channelTitle,
+            title = series.title,
+            caption = null,
+            fileName = null,
+            durationSeconds = if (isWatchedEpisode && item.durationMs > 0L) (item.durationMs / 1_000L).toInt() else ep.durationSeconds,
+            thumbnailPath = null,
+            posterPath = series.posterUrl,
+            fileId = 0,
+            progress = progress,
+            backdropPath = series.backdropUrl?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w500") },
+            thumbPath = series.thumbUrl,
+            logoPath = series.logoUrl?.let { com.ntv2.app.core.ui.tmdbAtWidth(it, "w300") },
+            genres = series.genres,
+            ageRating = series.certification,
+            seriesTmdbId = series.tmdbId,
+            episodeLabel = if (ep.seasonNumber != null && ep.episodeNumber != null) "T${ep.seasonNumber} · E${ep.episodeNumber}" else null
+        )
+    }
+
     private fun WatchedItem.toContinueCard(): MediaCardUi {
         val durationSeconds = (durationMs / 1_000L).toInt()
         val progress = if (durationMs > 0L) (lastPositionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -1731,7 +1819,7 @@ class MediaLibraryViewModel(
     private fun enrichContinueBackdrops(cards: List<MediaCardUi>) {
         val idx = searchIndexRepository ?: return
         // Capa do Continuar: thumb oficial (já com o título) > backdrop + logo > frame > pôster.
-        val missing = cards.filter { it.thumbPath == null && (it.backdropPath == null || it.logoPath == null) }
+        val missing = cards.filter { it.seriesTmdbId == null && it.thumbPath == null && (it.backdropPath == null || it.logoPath == null) }
         if (missing.isEmpty()) return
         viewModelScope.launch {
             var changed = false
@@ -1779,8 +1867,8 @@ class MediaLibraryViewModel(
         }
     }
 
-    private fun projectSections() {
-        viewModelScope.launch {
+    private fun projectSections(): Job {
+        return viewModelScope.launch {
             val sections = computeSections()
             _uiState.update {
                 it.copy(

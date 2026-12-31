@@ -20,6 +20,18 @@ class ResumeEpisodeTest {
     @Test fun `ultimo terminado leva ao seguinte`() =
         assertEquals("t3e2", resumeEpisode(eps, mapOf("t1e1" to 1f, "t3e1" to 0.95f))?.mediaId)
 
+    @Test fun `passa ao proximo so aos 90 por cento`() {
+        assertEquals("t1e1", resumeEpisode(eps, mapOf("t1e1" to 0.75f))?.mediaId)
+        assertEquals("t1e1", resumeEpisode(eps, mapOf("t1e1" to 0.89f))?.mediaId)
+        assertEquals("t1e2", resumeEpisode(eps, mapOf("t1e1" to 0.90f))?.mediaId)
+    }
+
+    @Test fun `titulo do reporte com e sem numero`() {
+        val numbered = ep("x").copy(title = "Piloto", seasonNumber = 1, episodeNumber = 3)
+        assertEquals("Lost · T1E3 · Piloto", episodeReportTitle("Lost", numbered))
+        assertEquals("Lost · Piloto", episodeReportTitle("Lost", numbered.copy(episodeNumber = null)))
+    }
+
     @Test fun `fim da serie volta ao primeiro nao visto`() =
         assertEquals("t1e2", resumeEpisode(eps, mapOf("t1e1" to 1f, "t3e2" to 1f))?.mediaId)
 }

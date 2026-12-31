@@ -77,9 +77,12 @@ import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.glideActive
 import com.ntv2.app.core.ui.glideTarget
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.core.ui.reserveMainBottomNav
 import com.ntv2.app.core.ui.trapFocus
+import com.ntv2.app.feature.media.presentation.DurationFilterOverlay
 import com.ntv2.app.feature.media.data.index.SearchIndexStatus
 import com.ntv2.app.feature.update.presentation.UpdateStage
 import com.ntv2.app.feature.update.presentation.UpdateUiState
@@ -103,7 +106,6 @@ fun SettingsScreen(
     onChangeMinDuration: (Int) -> Unit,
     onChangeCardLoadingStyle: (CardLoadingStyle) -> Unit = {},
     onManageChannels: () -> Unit,
-    onOpenListedChannels: () -> Unit,
     onLogout: () -> Unit,
     onOpenLibrary: () -> Unit,
     updateState: UpdateUiState = UpdateUiState(),
@@ -113,11 +115,14 @@ fun SettingsScreen(
     onReplaceInstalledApp: () -> Unit = {},
     onCancelUpdateDownload: () -> Unit = {},
     indexStatus: SearchIndexStatus? = null,
+    /** O servidor recusou o índice: esta conta não está no canal NBRlib. */
+    indexLocked: Boolean = false,
     onRefreshIndex: () -> Unit = {},
     // Rail: Busca abre a busca da Biblioteca; Atualizar recarrega a Biblioteca.
     onSearch: () -> Unit = onOpenLibrary,
     onRefresh: () -> Unit = onOpenLibrary,
     onShowIntro: () -> Unit = {},
+    onShowGuide: () -> Unit = {},
     runConnectionTest: (() -> kotlinx.coroutines.flow.Flow<com.ntv2.app.core.network.ConnectionReport>)? = null,
     // Vincular aparelhos (null = backend desligado: o item não aparece).
     deviceLink: com.ntv2.app.core.backend.link.DeviceLinkRepository? = null,
@@ -146,6 +151,9 @@ fun SettingsScreen(
     // ou fechar um modal), em vez de sempre voltar ao primeiro.
     val itemFocus = remember { List(SETTINGS_ITEM_COUNT) { FocusRequester() } }
     var lastFocusIndex by rememberSaveable { mutableIntStateOf(0) }
+    // Item que abriu uma janela (ou a introdução): ao fechar, o sistema foca o item mais
+    // próximo antes da restauração e trocaria o lastFocusIndex.
+    var openerIndex by rememberSaveable { mutableIntStateOf(-1) }
     fun itemMod(index: Int) = Modifier
         .focusRequester(itemFocus[index])
         .onFocusChanged { if (it.isFocused) lastFocusIndex = index }
@@ -155,9 +163,11 @@ fun SettingsScreen(
     // avisa pelo sinal de restauração de foco.
     val restoreSignal = com.ntv2.app.core.ui.LocalFocusRestoreSignal.current
     LaunchedEffect(anyModal, restoreSignal) {
+        if (anyModal) openerIndex = lastFocusIndex
         // Devolver o foco ao item só com D-pad (TV); no toque não há foco a restaurar.
         if (adaptive.useTvLayout && adaptive.useNavRail && !anyModal) {
             androidx.compose.runtime.withFrameNanos { }
+            if (openerIndex >= 0) { lastFocusIndex = openerIndex; openerIndex = -1 }
             runCatching { itemFocus[lastFocusIndex].requestFocus() }
         }
     }
@@ -211,7 +221,7 @@ fun SettingsScreen(
         } } else null
         val itChannels: @Composable () -> Unit = {
             SettingsItem(tv, NbrIcons.Library, "Seleção de canais", "Gerenciar os canais disponíveis",
-                modifier = itemMod(5), onClick = onManageChannels)
+                modifier = itemMod(5).tourTarget(TourTarget.ChannelSelection), onClick = onManageChannels)
         }
         val itConnection: (@Composable () -> Unit)? = if (runConnectionTest != null) { {
             SettingsItem(tv, NbrIcons.Activity, "Teste de conexão", "Medir internet, Telegram e velocidade neste aparelho",
@@ -222,15 +232,15 @@ fun SettingsScreen(
         }
         val itIndex: (@Composable () -> Unit)? = indexStatus?.let { status -> {
             SettingsItem(
-                tv, NbrIcons.Database, "Índice de filmes e séries", indexSubtitle(status),
-                modifier = itemMod(11),
+                tv, NbrIcons.Database, "Índice de filmes e séries", indexSubtitle(status, indexLocked),
+                modifier = itemMod(11).tourTarget(TourTarget.Index),
                 onClick = { if (!status.refreshing) onRefreshIndex() },
                 trailing = {
                     when {
                         status.refreshing -> CircularProgressIndicator(
                             color = BrandColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(if (tv) 14.dp else 16.dp)
                         )
-                        status.failed -> SettingsValue(tv, "Falha", BrandColors.Error)
+                        status.failed && !indexLocked -> SettingsValue(tv, "Falha", BrandColors.Error)
                         status.downloadedAtMillis != 0L -> SettingsValue(tv, "Ativo", BrandColors.Success)
                         else -> SettingsChevron(tv)
                     }
@@ -295,7 +305,11 @@ fun SettingsScreen(
         }
         val itIntro: @Composable () -> Unit = {
             SettingsItem(tv, NbrIcons.RotateCcw, "Ver introdução novamente", "Rever a apresentação do app",
-                modifier = itemMod(12), onClick = onShowIntro)
+                modifier = itemMod(12), onClick = { openerIndex = 12; onShowIntro() })
+        }
+        val itGuide: @Composable () -> Unit = {
+            SettingsItem(tv, NbrIcons.Info, "Como usar o app", "Tour pelas funções: canais, busca, pedidos, perfis e mais",
+                modifier = itemMod(17).tourTarget(TourTarget.HowTo), onClick = onShowGuide)
         }
         val itPrivacy: @Composable () -> Unit = {
             SettingsItem(tv, NbrIcons.ShieldCheck, "Política de privacidade", "Como o app trata seus dados",
@@ -344,7 +358,7 @@ fun SettingsScreen(
                             SettingsSectionLabel("Interface")
                             SettingsGroup(true, listOf(itCovers, itAnimations, itCast, itTrailer, itGlow, itCardPreview))
                             SettingsSectionLabel("Sobre", Modifier.padding(top = 10.dp))
-                            SettingsGroup(true, listOf(itUpdates, itIntro))
+                            SettingsGroup(true, listOf(itGuide, itUpdates, itIntro))
                         }
                     }
                 }
@@ -362,7 +376,7 @@ fun SettingsScreen(
                 ) {
                     Text("Configurações", style = NbrType.ScreenTitle, color = SettingsText)
                     SettingsSectionLabel("Conta e app")
-                    SettingsGroup(false, listOfNotNull(itProfiles, itAccount, itConnect, itPremium, itChannels, itConnection))
+                    SettingsGroup(false, listOfNotNull(itProfiles, itAccount, itConnect, itPremium, itChannels, itConnection, itGuide))
                     SettingsSectionLabel("Conteúdo")
                     SettingsGroup(false, listOfNotNull(itDuration, itIndex))
                     SettingsMoreButton("Interface e sobre", expanded = moreExpanded) { moreExpanded = !moreExpanded }
@@ -385,7 +399,6 @@ fun SettingsScreen(
             MainBottomNav(
                 selected = MainTab.Settings,
                 onLibrary = onOpenLibrary,
-                onChannels = onOpenListedChannels,
                 onSettings = {},
                 onSearch = onSearch,
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -393,12 +406,11 @@ fun SettingsScreen(
         }
 
         if (showDurationPicker) {
-            DurationPickerOverlay(
-                tv = useTvLayout,
-                current = minDurationMinutes,
-                onApply = { onChangeMinDuration(it); showDurationPicker = false },
-                onDismiss = { showDurationPicker = false }
-            )
+            val apply: (Int) -> Unit = { onChangeMinDuration(it); showDurationPicker = false }
+            val dismiss = { showDurationPicker = false }
+            // TV: a mesma janela do filtro de tempo da Biblioteca.
+            if (useTvLayout) DurationFilterOverlay(minDurationMinutes, onSelect = apply, onDismiss = dismiss)
+            else DurationSheet(minDurationMinutes, onApply = apply, onDismiss = dismiss)
         }
 
         if (showCardLoadingPicker) {
@@ -464,7 +476,7 @@ fun SettingsScreen(
     }
 }
 
-private const val SETTINGS_ITEM_COUNT = 17
+private const val SETTINGS_ITEM_COUNT = 18
 
 private val INSTALLED_VERSION_LABEL: String =
     "Versão ${BuildConfig.VERSION_NAME} (${if (BuildConfig.DEBUG) "debug" else "release"})"
@@ -486,8 +498,9 @@ private fun updateSubtitle(state: UpdateUiState): String = when (state.stage) {
     UpdateStage.SIGNATURE_MISMATCH, UpdateStage.UNSUPPORTED, UpdateStage.ERROR -> state.message ?: "Não foi possível verificar"
 }
 
-private fun indexSubtitle(status: SearchIndexStatus): String {
+private fun indexSubtitle(status: SearchIndexStatus, locked: Boolean): String {
     if (status.refreshing) return "Baixando índice atualizado…"
+    if (locked && status.failed) return "Só para o canal NBRlib · os outros funcionam sem ele"
     if (status.downloadedAtMillis == 0L) {
         return if (status.failed) "Falha ao baixar · selecione para tentar de novo"
         else "Ainda não baixado · selecione para baixar"
@@ -502,9 +515,9 @@ private fun indexSubtitle(status: SearchIndexStatus): String {
 private fun formatIndexDate(millis: Long): String =
     java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(millis))
 
-private val DURATION_STEPS = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120)
+internal val DURATION_STEPS = listOf(0, 5, 10, 15, 20, 30, 45, 60, 90, 120)
 
-private fun durationLabel(minutes: Int): String = if (minutes <= 0) "Off" else "$minutes min"
+internal fun durationLabel(minutes: Int): String = if (minutes <= 0) "Off" else "$minutes min"
 
 /**
  * Duração mínima. Celular (28): valor "Off"/"10 min" + chevron, toque abre o sheet 38.
@@ -543,13 +556,9 @@ private fun DurationItem(
     )
 }
 
-/**
- * Seletor da duração mínima. Celular (38): sheet com opções de 62×48 (raio 14) e "Aplicar".
- * TV: painel lateral à direita (como o TV 18), cada opção aplica ao ser escolhida.
- */
+/** Seletor da duração mínima no celular (38): sheet com opções de 62×48 (raio 14) e "Aplicar". */
 @Composable
-private fun DurationPickerOverlay(
-    tv: Boolean,
+private fun DurationSheet(
     current: Int,
     onApply: (Int) -> Unit,
     onDismiss: () -> Unit
@@ -558,82 +567,50 @@ private fun DurationPickerOverlay(
     var selected by remember { mutableIntStateOf(DURATION_STEPS.firstOrNull { it >= current } ?: DURATION_STEPS.last()) }
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
-    if (tv) {
-        Box(
-            Modifier.fillMaxSize().background(Color(0xB3000000)).clickable(onClick = onDismiss),
-            contentAlignment = Alignment.CenterEnd
+    Box(
+        Modifier.fillMaxSize().background(Color(0xB3000000)).clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(sheetShape)
+                .background(BrandColors.Surface)
+                .border(1.dp, BrandColors.BorderSubtle, sheetShape)
+                .clickable(enabled = false) {}
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .width(320.dp)
-                    .background(BrandColors.Surface)
-                    .border(1.dp, BrandColors.BorderSubtle)
-                    .clickable(enabled = false) {}
-                    .trapFocus()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Duração mínima", style = NbrType.Section, color = SettingsText)
-                Text("Oculta vídeos mais curtos que o tempo escolhido.", style = NbrType.Caption, color = BrandColors.TextSecondary)
-                Spacer(Modifier.height(4.dp))
-                DURATION_STEPS.forEach { step ->
-                    TvOptionRow(
-                        label = durationLabel(step),
-                        selected = step == selected,
-                        modifier = if (step == selected) Modifier.focusRequester(firstFocus) else Modifier,
-                        onClick = { onApply(step) }
-                    )
-                }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(BrandColors.Border))
             }
-        }
-    } else {
-        Box(
-            Modifier.fillMaxSize().background(Color(0xB3000000)).clickable(onClick = onDismiss),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(sheetShape)
-                    .background(BrandColors.Surface)
-                    .border(1.dp, BrandColors.BorderSubtle, sheetShape)
-                    .clickable(enabled = false) {}
-                    .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(BrandColors.Border))
-                }
-                Text("Duração mínima", style = NbrType.SheetTitle, fontSize = 20.sp, color = SettingsText)
-                Text("Oculta vídeos mais curtos que o tempo escolhido.", style = NbrType.Secondary, color = BrandColors.TextSecondary)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DURATION_STEPS) { step ->
-                        val on = step == selected
-                        Box(
-                            Modifier
-                                .size(62.dp, 48.dp)
-                                .clip(BrandShapes.Field)
-                                .clickable { selected = step }
-                                .background(if (on) BrandColors.Accent else BrandColors.SurfaceAlt)
-                                .then(if (on) Modifier else Modifier.border(1.dp, BrandColors.BorderSubtle, BrandShapes.Field))
-                                .then(if (on) Modifier.focusRequester(firstFocus) else Modifier),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                durationLabel(step), style = NbrType.Chip, fontWeight = FontWeight.Bold,
-                                color = if (on) BrandColors.OnCta else BrandColors.TextSecondary, maxLines = 1
-                            )
-                        }
+            Text("Duração mínima", style = NbrType.SheetTitle, fontSize = 20.sp, color = SettingsText)
+            Text("Oculta vídeos mais curtos que o tempo escolhido.", style = NbrType.Secondary, color = BrandColors.TextSecondary)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DURATION_STEPS) { step ->
+                    val on = step == selected
+                    Box(
+                        Modifier
+                            .size(62.dp, 48.dp)
+                            .clip(BrandShapes.Field)
+                            .clickable { selected = step }
+                            .background(if (on) BrandColors.Accent else BrandColors.SurfaceAlt)
+                            .then(if (on) Modifier else Modifier.border(1.dp, BrandColors.BorderSubtle, BrandShapes.Field))
+                            .then(if (on) Modifier.focusRequester(firstFocus) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            durationLabel(step), style = NbrType.Chip, fontWeight = FontWeight.Bold,
+                            color = if (on) BrandColors.OnCta else BrandColors.TextSecondary, maxLines = 1
+                        )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                BrandButton(onClick = { onApply(selected) }, modifier = Modifier.fillMaxWidth()) {
-                    BrandButtonLabel("Aplicar")
-                }
+            }
+            Spacer(Modifier.height(12.dp))
+            BrandButton(onClick = { onApply(selected) }, modifier = Modifier.fillMaxWidth()) {
+                BrandButtonLabel("Aplicar")
             }
         }
     }

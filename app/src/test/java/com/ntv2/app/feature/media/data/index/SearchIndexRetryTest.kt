@@ -66,4 +66,16 @@ class SearchIndexRetryTest {
         assertFalse(repo().loadIfMissing(listOf(10L, 20L)))
         assertEquals(3, tries)
     }
+
+    @Test
+    fun `so o pedido da pessoa conta como atualizacao dela, mesmo recusado`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repo = SearchIndexRepository(
+            client = okhttp3.OkHttpClient(), ioDispatcher = dispatcher, computeDispatcher = dispatcher
+        )
+        assertFalse(repo.loadIfMissing(emptyList())) // tentativa do app ao abrir: não gera aviso
+        assertEquals(0, repo.status.value.userRefreshes)
+        assertFalse(repo.refresh(byUser = true))
+        assertEquals(1, repo.status.value.userRefreshes)
+    }
 }

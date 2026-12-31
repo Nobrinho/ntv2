@@ -234,7 +234,9 @@ data class SearchIndexStatus(
     val seriesCount: Int = 0,
     val refreshing: Boolean = false,
     /** Última atualização manual falhou (mantém o índice anterior). */
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    /** Quantas vezes a pessoa pediu para atualizar nesta execução (Atualizar ou Configurações) e a tentativa terminou. */
+    val userRefreshes: Int = 0
 )
 
 /**
@@ -314,9 +316,9 @@ class SearchIndexRepository(
 
     /**
      * Baixa o índice agora, ignorando o cache de [ttlMillis] (botão em Configurações). Se falhar,
-     * mantém o índice anterior. Retorna true se baixou.
+     * mantém o índice anterior. Retorna true se baixou. [byUser] = pedido da pessoa, não do app.
      */
-    suspend fun refresh(): Boolean {
+    suspend fun refresh(byUser: Boolean = false): Boolean {
         _status.update { it.copy(refreshing = true, failed = false) }
         var ok = false
         try {
@@ -332,7 +334,9 @@ class SearchIndexRepository(
                 }
             }
         } finally {
-            _status.update { it.copy(refreshing = false, failed = !ok) }
+            _status.update {
+                it.copy(refreshing = false, failed = !ok, userRefreshes = it.userRefreshes + if (byUser) 1 else 0)
+            }
         }
         return ok
     }

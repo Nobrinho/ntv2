@@ -56,6 +56,8 @@ import com.ntv2.app.feature.media.presentation.state.MediaCardUi
 import com.ntv2.app.feature.media.presentation.state.SearchFilter
 import com.ntv2.app.feature.media.presentation.state.SearchFilterKind
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 
 /** Quanto das recomendações aparece no rodapé da TV antes de rolar: o título e o topo das capas. */
 internal val RECOMMENDATIONS_PEEK = 170.dp
@@ -244,8 +246,8 @@ internal fun DetailsActionRow(
             // Secundários só com ícone (o rótulo aparece no foco): a fileira cabe ao lado do elenco.
             if (showRestart) MovieDetailExpandingButton(NbrIcons.RotateCcw, "Recomeçar", onRestart)
             if (onTrailerClick != null) MovieDetailExpandingButton(NbrIcons.Clapperboard, "Trailer", onTrailerClick)
-            MovieDetailExpandingButton(favoriteIcon, favoriteDescription, onToggleFavorite, tint = favoriteTint)
-            MovieDetailExpandingButton(NbrIcons.Flag, "Reportar", onReportClick)
+            MovieDetailExpandingButton(favoriteIcon, favoriteDescription, onToggleFavorite, Modifier.tourTarget(TourTarget.DetailFavorite), tint = favoriteTint)
+            MovieDetailExpandingButton(NbrIcons.Flag, "Reportar", onReportClick, Modifier.tourTarget(TourTarget.DetailReport))
         }
         return
     }
@@ -274,11 +276,11 @@ internal fun DetailsActionRow(
         if (showRestart) MovieDetailRoundButton(NbrIcons.RotateCcw, "Recomeçar", onRestart, roundTop)
         if (onTrailerClick != null) MovieDetailRoundButton(NbrIcons.Clapperboard, "Ver trailer", onTrailerClick, roundTop)
         MovieDetailRoundButton(
-            favoriteIcon, favoriteDescription, onToggleFavorite, roundTop,
+            favoriteIcon, favoriteDescription, onToggleFavorite, roundTop.tourTarget(TourTarget.DetailFavorite),
             tint = favoriteTint,
             fill = if (isFavorite) BrandColors.Rose.copy(alpha = 0x22 / 255f) else Color(0x1AFFFFFF)
         )
-        MovieDetailRoundButton(NbrIcons.Flag, "Reportar problema", onReportClick, roundTop)
+        MovieDetailRoundButton(NbrIcons.Flag, "Reportar problema", onReportClick, roundTop.tourTarget(TourTarget.DetailReport))
     }
 }
 

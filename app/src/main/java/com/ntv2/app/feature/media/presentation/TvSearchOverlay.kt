@@ -127,10 +127,16 @@ internal fun TvSearchOverlay(
             .onFailure { runCatching { keyRequester(firstKeyId).requestFocus() } }
     }
 
-    // Voltou de uma tela por cima (ex.: pedidos): o foco foi solto; devolve ao teclado.
+    // Voltou dos Detalhes: resultado a refocar. Fica pendente até ele estar na grade (a busca pode
+    // ainda estar recarregando ao reabrir); antes, o foco caía no teclado e era preciso voltar à lista.
+    var pendingRestore by remember { mutableStateOf(restoreFocusMediaId) }
+
+    // Voltou de uma tela por cima (ex.: pedidos): o foco foi solto; devolve ao teclado. O sinal é um
+    // contador da sessão: ao reabrir a busca ele já é > 0, então o valor de entrada não conta.
     val restoreSignal = com.ntv2.app.core.ui.LocalFocusRestoreSignal.current
+    val firstSignal = remember { restoreSignal }
     LaunchedEffect(restoreSignal) {
-        if (restoreSignal == 0) return@LaunchedEffect
+        if (restoreSignal == firstSignal || pendingRestore != null) return@LaunchedEffect
         withFrameNanos { }
         focusKeyboard()
     }
@@ -149,9 +155,6 @@ internal fun TvSearchOverlay(
         }
     }
 
-    // Voltou dos Detalhes: resultado a refocar. Fica pendente até ele estar na grade (a busca pode
-    // ainda estar recarregando ao reabrir); antes, o foco caía no teclado e era preciso voltar à lista.
-    var pendingRestore by remember { mutableStateOf(restoreFocusMediaId) }
     LaunchedEffect(pendingRestore, cellIds.size, searchInProgress) {
         val id = pendingRestore ?: return@LaunchedEffect
         val index = currentCells.indexOf(id)

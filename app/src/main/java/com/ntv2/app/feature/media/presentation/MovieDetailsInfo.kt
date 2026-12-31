@@ -267,6 +267,7 @@ internal fun MovieDetailCastColumn(
         var castVisible by remember(cast) { mutableStateOf(false) }
         LaunchedEffect(cast) { castVisible = true }
         val castScroll = rememberScrollState()
+        val endSpace = 20.dp
         Column(
             modifier = Modifier
                 .focusGroup()
@@ -274,7 +275,7 @@ internal fun MovieDetailCastColumn(
                 .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
-                    if (castScroll.canScrollForward) {
+                    if (castScroll.maxValue - castScroll.value > endSpace.toPx()) {
                         val fade = 56.dp.toPx().coerceAtMost(size.height / 2f)
                         drawRect(
                             brush = Brush.verticalGradient(
@@ -287,7 +288,10 @@ internal fun MovieDetailCastColumn(
                         )
                     }
                 }
-                .verticalScroll(castScroll),
+                .verticalScroll(castScroll)
+                // Maior que a folga do ScrollOnlyIfHidden (16 dp): sem espaço para ela no último ator, a
+                // rolagem que sobra passava para a tela e descia até as recomendações.
+                .padding(bottom = endSpace),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             cast.forEachIndexed { index, c ->

@@ -57,8 +57,9 @@ interface PlaybackProgressStore {
 
     /**
      * Quanto de cada mídia foi assistido (0..1), só para os ids com algo salvo. Assistido até o fim
-     * vale 1 (o progresso é apagado no fim, mas o histórico guarda `completed`). Padrão: só sabe
-     * "começou" (0,01), para implementações sem duração.
+     * vale 1 (o progresso é apagado no fim, mas o histórico guarda `completed`); já assistido e aberto
+     * de novo vale ao menos [PlaybackProgressPolicy.WATCHED_FRACTION], para não perder o selo. Padrão:
+     * só sabe "começou" (0,01), para implementações sem duração.
      */
     suspend fun watchedFractions(mediaIds: List<String>): Map<String, Float> =
         savedPositions(mediaIds).filterValues { it > 0L }.mapValues { 0.01f }
@@ -114,6 +115,8 @@ class RoomPlaybackProgressStore(
     override suspend fun onProgress(mediaId: String, positionMs: Long, durationMs: Long) {
         // Perfil lido uma vez: um tick no meio da troca de perfil não divide a gravação entre dois.
         val pid = profileId
+        var historyPosition = positionMs
+        var historyDuration = durationMs
         when (val action = PlaybackProgressPolicy.onProgress(positionMs, durationMs)) {
             is PlaybackProgressPolicy.SaveAction.Save -> dao.upsert(
                 PlaybackProgressEntity(
@@ -125,14 +128,27 @@ class RoomPlaybackProgressStore(
                     deleted = false
                 )
             )
-            PlaybackProgressPolicy.SaveAction.Clear -> dao.markDeleted(pid, mediaId, now())
+            // Apagado, mas com a posição final: é por ela que os outros aparelhos sabem que terminou.
+            PlaybackProgressPolicy.SaveAction.Clear -> dao.upsert(
+                PlaybackProgressEntity(
+                    profileId = pid,
+                    mediaId = mediaId,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    updatedAt = now(),
+                    deleted = true
+                )
+            )
             PlaybackProgressPolicy.SaveAction.Ignore -> {
-                // Ignorado para resume (começo demais), mas ainda atualiza a posição do histórico.
+                // Começo demais, ou saiu antes de o vídeo carregar: o ponto salvo continua valendo, e o
+                // histórico o acompanha (zerado, o título sumia do "Continuar assistindo").
+                dao.get(pid, mediaId)?.let { historyPosition = it.positionMs; historyDuration = it.durationMs }
             }
         }
         // Atualiza a posição/estado do histórico (no-op se a linha não existir ou sem historyDao).
-        val completed = durationMs > 0L && positionMs >= durationMs - PlaybackProgressPolicy.END_GUARD_MS
-        historyDao?.updateProgress(pid, mediaId, positionMs, durationMs, completed, now())
+        // `completed` só liga: rever um título assistido não desfaz o que já foi visto.
+        val watched = PlaybackProgressPolicy.isWatched(historyPosition, historyDuration)
+        historyDao?.updateProgress(pid, mediaId, historyPosition, historyDuration, watched, now())
         changesFlow.tryEmit(mediaId)
         onLocalChange(LocalChange.PROGRESS)
     }
@@ -159,20 +175,22 @@ class RoomPlaybackProgressStore(
         val wanted = mediaIds.toHashSet()
         val result = HashMap<String, Float>()
         val pid = profileId
+        val watched = HashSet<String>()
         historyDao?.getAll(pid)?.forEach { h ->
             if (h.mediaId !in wanted) return@forEach
-            val fraction = when {
-                h.completed -> 1f
+            if (h.completed) watched += h.mediaId
+            result[h.mediaId] = when {
+                h.toItem().completed -> 1f
                 h.durationMs > 0L && h.lastPositionMs > 0L -> fraction(h.lastPositionMs, h.durationMs)
                 else -> return@forEach
             }
-            result[h.mediaId] = fraction
         }
         // Progresso salvo vale mais que o histórico (é a posição de retomar), menos para quem já terminou.
         dao.getAll(pid).forEach { p ->
             if (p.mediaId !in wanted || p.positionMs <= 0L || result[p.mediaId] == 1f) return@forEach
             result[p.mediaId] = if (p.durationMs > 0L) fraction(p.positionMs, p.durationMs) else 0.01f
         }
+        watched.forEach { id -> result[id] = maxOf(result[id] ?: 1f, PlaybackProgressPolicy.WATCHED_FRACTION) }
         return result
     }
 
@@ -216,9 +234,7 @@ class RoomPlaybackProgressStore(
         val dao = historyDao ?: return emptyList()
         return dao.getAll(profileId)
             .asSequence()
-            .filter { !it.completed }
-            .filter { it.lastPositionMs >= PlaybackProgressPolicy.MIN_POSITION_MS }
-            .filter { it.durationMs <= 0L || it.lastPositionMs < it.durationMs - PlaybackProgressPolicy.END_GUARD_MS }
+            .filter { PlaybackProgressPolicy.isResumable(it.lastPositionMs, it.durationMs) }
             .take(limit)
             .map { it.toItem() }
             .toList()
@@ -251,7 +267,8 @@ class RoomPlaybackProgressStore(
         thumbnailPath = thumbnailPath,
         durationMs = durationMs,
         lastPositionMs = lastPositionMs,
-        completed = completed,
+        // Assistido, mas com posição para retomar (parou nos créditos ou está revendo): em andamento.
+        completed = completed && !PlaybackProgressPolicy.isResumable(lastPositionMs, durationMs),
         genres = genres,
         updatedAt = updatedAt
     )

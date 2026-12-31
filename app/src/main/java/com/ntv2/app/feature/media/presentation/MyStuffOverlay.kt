@@ -148,7 +148,7 @@ private fun ContinueList(
         MyStuffEmpty("Nada em andamento. Comece a assistir algo e ele aparece aqui."); return
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = contentPadding) {
-        items(items, key = { it.mediaId }, contentType = { "row" }) { media ->
+        items(items, key = { it.continueKey }, contentType = { "row" }) { media ->
             MyStuffMediaRow(
                 media = media,
                 showCovers = showCovers,
@@ -254,10 +254,5 @@ private fun PosterGrid(
     }
 }
 
-/** "faltam X" para a aba Continuar. */
-private fun remainingSubtitle(media: MediaCardUi): String? {
-    if (media.durationSeconds <= 0 || media.progress <= 0f) return media.channelName
-    val remaining = (media.durationSeconds * (1f - media.progress)).toInt()
-    if (remaining <= 0) return media.channelName
-    return "faltam ${durationLabel(remaining)}"
-}
+/** "faltam X" para a aba Continuar (com "T1 · E3" se for série). */
+private fun remainingSubtitle(media: MediaCardUi): String = continueSubtitle(media) ?: media.channelName

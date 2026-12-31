@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,19 +29,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +60,9 @@ import com.ntv2.app.core.ui.BrandColors
 import com.ntv2.app.core.ui.LocalAnimationsEnabled
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.initialKeyFocus
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
+import com.ntv2.app.core.ui.trapFocus
 import kotlinx.coroutines.launch
 
 private data class OnboardingPage(
@@ -94,12 +104,17 @@ private fun onboardingPages(isTv: Boolean) = listOf(
  * Introdução da primeira abertura (antes do login), no visual do protótipo (02–04 / TV 02–04).
  * Celular: logo + "Pular" no topo, órbita e texto deslizáveis, pontos e botão no rodapé.
  * TV/tela larga: texto e ações à esquerda, órbita à direita; ←/→ do D-pad trocam de página.
- * [onFinished] é chamado em "Começar" e em "Pular".
+ * [onFinished] é chamado no botão da última página e em "Pular".
  */
 @Composable
 fun OnboardingScreen(onFinished: () -> Unit) {
+    val isTv = rememberAdaptiveLayoutInfo().isTv
+    OnboardingPager(remember(isTv) { onboardingPages(isTv) }, onFinished)
+}
+
+@Composable
+private fun OnboardingPager(pages: List<OnboardingPage>, onFinished: () -> Unit) {
     val adaptive = rememberAdaptiveLayoutInfo()
-    val pages = remember(adaptive.isTv) { onboardingPages(adaptive.isTv) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
     val animations = LocalAnimationsEnabled.current
@@ -118,12 +133,13 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     BackHandler(enabled = page > 0) { goTo(page - 1) }
 
     val primaryFocus = remember { FocusRequester() }
-    LaunchedEffect(adaptive.useTvLayout) {
-        if (!adaptive.useTvLayout) return@LaunchedEffect
-        // A tela de trás (Login) também pede foco ao montar: reafirma depois que ela assentar.
-        repeat(3) {
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(adaptive.useTvLayout, hasFocus) {
+        if (!adaptive.useTvLayout || hasFocus) return@LaunchedEffect
+        // A tela de trás (Login ou Biblioteca) também pede foco ao montar: reafirma se ela o tomar.
+        repeat(10) {
             runCatching { primaryFocus.requestFocus() }
-            kotlinx.coroutines.delay(200)
+            kotlinx.coroutines.delay(80)
         }
     }
 
@@ -131,6 +147,12 @@ fun OnboardingScreen(onFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(BrandColors.Background)
+            // A Biblioteca, por baixo, pede foco ao carregar: não pode tomá-lo daqui.
+            .trapFocus()
+            // Aberto por toque, o pedido de foco é recusado: a 1ª tecla o entrega.
+            .initialKeyFocus(primaryFocus)
+            .onFocusChanged { hasFocus = it.hasFocus }
+            .pointerInput(Unit) { detectTapGestures {} }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -225,7 +247,7 @@ private fun PhoneOnboarding(
                     .fillMaxWidth()
                     .height(52.dp)
             ) {
-                PrimaryLabel(isLast = page == pages.lastIndex)
+                BrandButtonLabel(if (page == pages.lastIndex) "Começar" else "Avançar")
             }
         }
     }
@@ -247,12 +269,15 @@ private fun WideOnboarding(
     onDot: (Int) -> Unit
 ) {
     val animations = LocalAnimationsEnabled.current
+    val skipFocus = remember { FocusRequester() }
+    // Celular deitado: pouca altura; com as medidas da TV o texto era cortado e os botões sumiam.
+    val short = LocalConfiguration.current.screenHeightDp < 480
     Row(
         modifier = Modifier
             .fillMaxSize()
             .then(if (adaptive.isTv) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
-            .padding(48.dp),
-        horizontalArrangement = Arrangement.spacedBy(48.dp),
+            .padding(horizontal = 48.dp, vertical = if (short) 4.dp else 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (short) 24.dp else 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -261,7 +286,7 @@ private fun WideOnboarding(
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            OnboardingLogo(width = 60.dp, height = 48.dp)
+            OnboardingLogo(width = if (short) 35.dp else 60.dp, height = if (short) 28.dp else 48.dp)
             AnimatedContent(
                 targetState = page,
                 contentAlignment = Alignment.CenterStart,
@@ -282,16 +307,20 @@ private fun WideOnboarding(
                         onClick = onNext,
                         modifier = Modifier
                             .focusRequester(primaryFocus)
+                            // ◀ ▶ trocam de página: "Pular", ao lado, é alcançado por ▼.
+                            .focusProperties { if (page < pages.lastIndex) down = skipFocus }
                             .width(180.dp)
                             .height(36.dp)
                     ) {
-                        PrimaryLabel(isLast = page == pages.lastIndex)
+                        BrandButtonLabel(if (page == pages.lastIndex) "Começar" else "Avançar")
                     }
                     if (page < pages.lastIndex) {
                         BrandButton(
                             onClick = onSkip,
                             style = BrandButtonStyle.Secondary,
                             modifier = Modifier
+                                .focusRequester(skipFocus)
+                                .focusProperties { up = primaryFocus }
                                 .width(100.dp)
                                 .height(36.dp)
                         ) {
@@ -300,7 +329,7 @@ private fun WideOnboarding(
                     }
                 }
                 if (adaptive.isTv) {
-                    Text("Use ◀ ▶ no controle para navegar", style = NbrType.Caption.copy(fontSize = 11.sp), color = BrandColors.TextMuted)
+                    Text(if (page < pages.lastIndex) "Use ◀ ▶ no controle para navegar e ▼ para pular" else "Use ◀ no controle para voltar", style = NbrType.Caption.copy(fontSize = 11.sp), color = BrandColors.TextMuted)
                 }
             }
         }
@@ -309,19 +338,17 @@ private fun WideOnboarding(
             state = pagerState,
             userScrollEnabled = !adaptive.isTv,
             modifier = Modifier
-                .width(360.dp)
+                .width(if (short) 220.dp else 360.dp)
                 .fillMaxHeight()
         ) { index ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                OnboardingOrbit(pages[index].icon, orbit = 280.dp, core = 130.dp, iconSize = 55.dp)
+                OnboardingOrbit(
+                    pages[index].icon,
+                    orbit = if (short) 220.dp else 280.dp, core = if (short) 104.dp else 130.dp, iconSize = if (short) 44.dp else 55.dp
+                )
             }
         }
     }
-}
-
-@Composable
-private fun PrimaryLabel(isLast: Boolean) {
-    BrandButtonLabel(if (isLast) "Começar" else "Avançar")
 }
 
 /** "Pular" do topo do celular: 14/600 muted. */

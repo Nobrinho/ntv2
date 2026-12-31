@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 
 /** Altura da pílula flutuante do protótipo (tab bar), sem a área das teclas de navegação. */
 private val BarHeight = 60.dp
@@ -66,7 +68,6 @@ fun mainBottomNavReserve(): Dp =
 enum class MainTab {
     Library,
     MyStuff,
-    Channels,
     Settings
 }
 
@@ -75,7 +76,6 @@ enum class MainTab {
 fun MainBottomNav(
     selected: MainTab,
     onLibrary: () -> Unit,
-    onChannels: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
@@ -93,9 +93,8 @@ fun MainBottomNav(
         // Abas visíveis, na ordem (Busca/Meu só quando a tela fornece a ação).
         val tabs = buildList {
             add(Triple(MainTab.Library, NbrIcons.Clapperboard to "Biblioteca", onLibrary))
-            if (onSearch != null) add(Triple(null, NbrIcons.Search to "Busca", onSearch))
             if (onMyStuff != null) add(Triple(MainTab.MyStuff, NbrIcons.Heart to "Meu", onMyStuff))
-            add(Triple(MainTab.Channels, NbrIcons.Library to "Canais", onChannels))
+            if (onSearch != null) add(Triple(null, NbrIcons.Search to "Busca", onSearch))
             add(Triple(MainTab.Settings, NbrIcons.Settings to "Config", onSettings))
         }
         val selectedIndex = tabs.indexOfFirst { it.first == selected }
@@ -155,7 +154,15 @@ fun MainBottomNav(
             }
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { (tab, iconLabel, onClick) ->
-                    MainBottomNavItem(iconLabel.first, iconLabel.second, tab != null && tab == selected, Modifier.weight(1f), onClick)
+                    val target = when (tab) {
+                        null -> TourTarget.Search
+                        MainTab.MyStuff -> TourTarget.MyList
+                        MainTab.Settings -> TourTarget.Config
+                        else -> null
+                    }
+                    // O tour destaca a barra da Biblioteca; nas outras telas a mesma barra não conta.
+                    val tour = if (target != null) Modifier.tourTarget(target, selected == MainTab.Library) else Modifier
+                    MainBottomNavItem(iconLabel.first, iconLabel.second, tab != null && tab == selected, Modifier.weight(1f).then(tour), onClick)
                 }
             }
         }

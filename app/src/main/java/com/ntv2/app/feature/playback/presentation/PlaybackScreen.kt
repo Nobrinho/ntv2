@@ -102,6 +102,9 @@ internal data class GestureAdjustment(
     val percent: Int
 )
 
+/** Players na composição (na troca de episódio, dois por um instante). Só a thread principal mexe. */
+private var immersivePlayers = 0
+
 @OptIn(UnstableApi::class)
 @Composable
 fun PlaybackScreen(
@@ -219,6 +222,7 @@ fun PlaybackScreen(
         val window = activity?.window
         val originalBrightness = window?.attributes?.screenBrightness
         if (window != null) {
+            immersivePlayers++
             WindowCompat.setDecorFitsSystemWindows(window, false)
             WindowCompat.getInsetsController(window, view).apply {
                 systemBarsBehavior =
@@ -234,7 +238,8 @@ fun PlaybackScreen(
                         screenBrightness = brightness
                     }
                 }
-                WindowCompat.getInsetsController(window, view)
+                // Próximo episódio: o player novo já escondeu as barras quando este sai; só o último as devolve.
+                if (--immersivePlayers == 0) WindowCompat.getInsetsController(window, view)
                     .show(WindowInsetsCompat.Type.systemBars())
                 // O app inteiro é edge-to-edge (MainActivity): ao sair do player não volta a encaixar nas barras.
             }
@@ -670,8 +675,9 @@ fun PlaybackScreen(
                 val controlsOverlay: @Composable () -> Unit = {
                     StreamingControlsOverlay(
                         modifier = Modifier.fillMaxSize(),
-                        title = state.title,
-                        year = titleYear(state.title, state.details?.year, state.fileName),
+                        title = state.episode?.titleLine(state.title) ?: state.title,
+                        seriesLine = state.episode?.seriesLine,
+                        year = if (state.episode == null) titleYear(state.title, state.details?.year, state.fileName) else null,
                         animationsEnabled = animationsEnabled,
                         tracks = state.snapshot.tracks,
                         isPlaying = state.snapshot.isPlaying,
@@ -789,7 +795,9 @@ fun PlaybackScreen(
                 fileId = fileId,
                 onDismiss = { showNetworkPanel = false; controlsNonce++ },
                 parts = state.snapshot.parts,
-                tracks = state.snapshot.tracks
+                tracks = state.snapshot.tracks,
+                episode = state.episode,
+                nextReady = state.nextEpisode != null
             )
         }
 

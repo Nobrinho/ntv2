@@ -43,6 +43,9 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.ntv2.app.R
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.LocalTour
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 
 private val BRAND = com.ntv2.app.core.ui.BrandColors.Accent
 
@@ -119,9 +122,13 @@ fun RailButton(
     // false = só indicador (ex.: tela atual): não recebe foco nem clique, mas mantém o destaque.
     interactive: Boolean = true,
     modifier: Modifier = Modifier,
+    /** Passo do tour que explica este botão: na vez dele, o botão se mostra focado. */
+    tour: TourTarget? = null,
     onClick: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
+    var hasFocus by remember { mutableStateOf(false) }
+    val inTour = tour != null && LocalTour.current?.current?.target == tour
+    val focused = hasFocus || inTour
     val gliding = glideActive()
     val active = focused || highlighted
     val focusScale by androidx.compose.animation.core.animateFloatAsState(
@@ -151,15 +158,16 @@ fun RailButton(
         Box(
             modifier = Modifier
                 .size(RailTile)
+                .then(if (tour != null) Modifier.tourTarget(tour) else Modifier)
                 .glideTarget(12.dp, scale = BRAND_FOCUS_SCALE)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { hasFocus = it.isFocused }
                 .then(if (enabled && interactive) Modifier.clickable(onClick = onClick) else Modifier)
                 .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
                 .clip(RailTileShape)
                 .background(background)
                 // Aro de foco no próprio item (como nos cards e botões dos detalhes).
                 .then(
-                    if (focused && !gliding) Modifier.border(3.dp, com.ntv2.app.core.ui.BrandColors.Accent, RailTileShape)
+                    if (focused && (inTour || !gliding)) Modifier.border(3.dp, com.ntv2.app.core.ui.BrandColors.Accent, RailTileShape)
                     else Modifier
                 ),
             contentAlignment = Alignment.Center
@@ -216,7 +224,9 @@ fun NavRail(
             icon = NbrIcons.Search,
             label = "Busca",
             highlighted = searchActive,
+            // O tour destaca o menu da Biblioteca; nas outras telas o mesmo menu não conta.
             modifier = if (firstItemFocus != null) Modifier.focusRequester(firstItemFocus) else Modifier,
+            tour = TourTarget.Search.takeIf { homeActive },
             onClick = onSearch
         )
         // Só aparece com filtro de texto ativo: limpa sem precisar entrar na busca.
@@ -225,15 +235,16 @@ fun NavRail(
         }
         // Início, Busca, Minha lista, Config (canais: chip do topo da Biblioteca) (Atualizar é do app).
         if (onMyList != null) {
-            RailButton(NbrIcons.Heart, "Minha lista", onClick = onMyList)
+            RailButton(NbrIcons.Heart, "Minha lista", tour = TourTarget.MyList.takeIf { homeActive }, onClick = onMyList)
         }
-        RailButton(NbrIcons.RefreshCw, "Atualizar", onClick = onRefresh)
+        RailButton(NbrIcons.RefreshCw, "Atualizar", tour = TourTarget.Refresh.takeIf { homeActive }, onClick = onRefresh)
         RailButton(
             NbrIcons.Settings,
             "Config",
             highlighted = settingsActive,
             interactive = !settingsActive,
             modifier = if (settingsFocus != null) Modifier.focusRequester(settingsFocus) else Modifier,
+            tour = TourTarget.Config.takeIf { homeActive },
             onClick = onSettings
         )
     }

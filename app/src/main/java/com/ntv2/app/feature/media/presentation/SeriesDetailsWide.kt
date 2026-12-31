@@ -47,11 +47,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.FINISHED_FRACTION
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.WATCHED_FRACTION
 import com.ntv2.app.core.ui.BrandButton
 import com.ntv2.app.core.ui.BrandButtonLabel
 import com.ntv2.app.core.ui.BrandColors
@@ -68,6 +65,8 @@ import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.glideActive
 import com.ntv2.app.core.ui.glideTarget
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 import com.ntv2.app.core.ui.tmdbAtWidth
 import com.ntv2.app.feature.media.domain.MediaItemSummary
 import com.ntv2.app.feature.media.domain.SeasonSummary
@@ -100,6 +99,10 @@ internal fun SeriesDetailsWide(
     onPlay: (MediaItemSummary) -> Unit,
     /** Abre as opções do episódio; false = não há opções (o toque longo vira "assistir"). */
     onEpisodeOptions: (MediaItemSummary) -> Boolean,
+    /** Todo episódio tem opções: mostra a dica "Segure OK para opções". */
+    hasEpisodeOptions: Boolean,
+    /** Episódio com as opções (ou o reporte) abertas: ao fechar, o foco volta a ele. */
+    optionsEpisodeId: String?,
     onSelectSeason: (Int) -> Unit,
     onOpenSeasonSheet: () -> Unit,
     onFilterClick: (SearchFilter) -> Unit,
@@ -119,6 +122,7 @@ internal fun SeriesDetailsWide(
     val epRow = rememberLazyListState()
     // Cada temporada abre do início da fileira; o item 0 composto mantém o firstEpFocus anexado.
     LaunchedEffect(current?.number) { epRow.scrollToItem(0) }
+    ScrollForEpisodeTip(listState, item = 1)
     // Na 2ª dobra a arte escurece para o texto do episódio ler bem sobre qualquer imagem.
     val folded by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val dim by animateFloatAsState(if (folded) 0.6f else 0f, tween(300), label = "dim")
@@ -135,11 +139,13 @@ internal fun SeriesDetailsWide(
             item(key = "top", contentType = "top") {
                 Column(
                     modifier = Modifier
-                        .fillParentMaxHeight(0.74f)
+                        // Começa no topo, como nos detalhes do filme (no tablet, abaixo do voltar fixo).
+                        .padding(top = if (keyNav) 36.dp else 72.dp)
                         .widthIn(max = 620.dp)
                         .onFocusChanged { if (it.hasFocus) showFold(0) },
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (keyNav) MovieDetailBackLink(onClose, Modifier.focusProperties { if (nextEpisode != null) down = playFocus })
                     DetailTitle(series.title, series.logoUrl, tv = true)
                     SeriesWideMeta(series, keyNav, onFilterClick)
                     series.overview?.let {
@@ -169,7 +175,7 @@ internal fun SeriesDetailsWide(
                             if (onTrailer != null) MovieDetailPillButton(NbrIcons.Clapperboard, "Trailer", onTrailer, modifier = toSeason)
                         }
                         // Progresso do episódio do botão (substitui "Episódio N de M" e o contador repetido).
-                        if (p > 0f && p < SERIES_WATCHED_FRACTION) {
+                        if (p > 0f && p < FINISHED_FRACTION) {
                             Row(Modifier.width(260.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ProgressTrack(p, Modifier.weight(1f))
                                 if (ep.durationSeconds > 0) Text(
@@ -228,11 +234,19 @@ internal fun SeriesDetailsWide(
                         // Painel fixo com o resumo do episódio em foco: altura constante, nada pula.
                         Column(Modifier.height(64.dp).widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             focusedEp?.let { ep ->
-                                Text(
-                                    listOf(ep.seriesEpisodeTitle(), ep.episodeFacts()).filter { it.isNotBlank() }.joinToString("  ·  "),
-                                    style = NbrType.Secondary.copy(fontWeight = FontWeight.Bold),
-                                    color = SeriesText, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        listOf(ep.seriesEpisodeTitle(), ep.episodeFacts()).filter { it.isNotBlank() }.joinToString("  ·  "),
+                                        style = NbrType.Secondary.copy(fontWeight = FontWeight.Bold),
+                                        color = SeriesText, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (hasEpisodeOptions) Text(
+                                        "Segure OK para opções",
+                                        style = NbrType.Caption.copy(fontSize = 11.sp),
+                                        color = BrandColors.TextMuted, maxLines = 1
+                                    )
+                                }
                                 ep.synopsis?.trim()?.takeIf { it.isNotEmpty() }?.let {
                                     Text(it, style = NbrType.Caption.copy(fontSize = 12.sp, lineHeight = 17.sp),
                                         color = BrandColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -250,8 +264,10 @@ internal fun SeriesDetailsWide(
                                     progress = episodeProgress[ep.mediaId] ?: 0f,
                                     showCovers = showCovers,
                                     onFocused = { focusedEp = ep },
+                                    optionsOpen = ep.mediaId == optionsEpisodeId,
                                     modifier = (if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier)
-                                        .focusProperties { if (seasonTabs) up = seasonFocus },
+                                        .focusProperties { if (seasonTabs) up = seasonFocus }
+                                        .tourTarget(TourTarget.Episode, i == 0),
                                     onPlay = { onPlay(ep) },
                                     onLongClick = { if (!onEpisodeOptions(ep)) onPlay(ep) }
                                 )
@@ -260,8 +276,9 @@ internal fun SeriesDetailsWide(
                     }
                 }
             } else {
-                itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "episode" }) { _, ep ->
+                itemsIndexed(episodes, key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "episode" }) { i, ep ->
                     EpisodeListRow(
+                        modifier = Modifier.tourTarget(TourTarget.Episode, i == 0),
                         episode = ep,
                         progress = episodeProgress[ep.mediaId] ?: 0f,
                         showCovers = showCovers,
@@ -271,7 +288,7 @@ internal fun SeriesDetailsWide(
                 }
             }
         }
-        // Tablet: voltar em ícone no canto (na TV o botão Voltar do controle já faz isso).
+        // Tablet: voltar em ícone no canto (na TV ele fica no topo da coluna).
         if (!keyNav) {
             Box(
                 modifier = Modifier
@@ -335,6 +352,17 @@ private fun ProgressTrack(fraction: Float, modifier: Modifier) {
     }
 }
 
+/** Dica dos episódios: eles ficam abaixo da dobra, então a lista rola até o [item] e volta ao topo no fim. */
+@Composable
+internal fun ScrollForEpisodeTip(list: androidx.compose.foundation.lazy.LazyListState, item: Int, offset: Int = 0) {
+    val showing = com.ntv2.app.core.ui.tour.LocalTour.current?.current?.target == TourTarget.Episode
+    var scrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(showing) {
+        if (showing) { scrolled = true; list.animateScrollToItem(item, offset) }
+        else if (scrolled) { scrolled = false; list.animateScrollToItem(0) }
+    }
+}
+
 /** TV: miniatura 16:9 com título embaixo; OK reproduz, segurar OK abre as opções. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -343,13 +371,18 @@ private fun EpisodeTile(
     progress: Float,
     showCovers: Boolean,
     onFocused: () -> Unit,
+    optionsOpen: Boolean,
     modifier: Modifier,
     onPlay: () -> Unit,
     onLongClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    // OK segurado = opções (o toque longo do Compose não vê o OK do controle; ele vira clique).
-    var longPress by remember { mutableStateOf(false) }
+    val tileFocus = remember { FocusRequester() }
+    var hadOptions by remember { mutableStateOf(false) }
+    LaunchedEffect(optionsOpen) {
+        if (hadOptions && !optionsOpen) runCatching { tileFocus.requestFocus() }
+        hadOptions = optionsOpen
+    }
     val ring = focused && !glideActive()
     val shape = RoundedCornerShape(10.dp)
     Column(Modifier.width(232.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -358,23 +391,14 @@ private fun EpisodeTile(
                 .glideTarget(10.dp)
                 .clip(shape)
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
-                .onPreviewKeyEvent { e ->
-                    if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) {
-                        if (e.nativeKeyEvent.repeatCount == 0) longPress = false
-                        else if (!longPress) { longPress = true; onLongClick() }
-                    } else if (e.type == KeyEventType.KeyUp) {
-                        if (!longPress) onPlay()
-                        longPress = false
-                    }
-                    true
-                }
+                .okClickOrHold(onPlay, onLongClick)
+                .focusRequester(tileFocus)
                 .combinedClickable(onClick = onPlay, onLongClick = onLongClick)
                 .border(if (ring) 3.dp else 0.dp, if (ring) BrandColors.Accent else Color.Transparent, shape)
         ) {
-            SeriesEpisodeThumb(episode, progress, showCovers, showTrack = progress > 0f && progress < SERIES_WATCHED_FRACTION, width = 232, height = 130, radius = 10)
+            SeriesEpisodeThumb(episode, progress, showCovers, showTrack = progress > 0f && progress < WATCHED_FRACTION, width = 232, height = 130, radius = 10)
             if (focused) Icon(NbrIcons.PlayFilled, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center).size(26.dp))
-            if (progress >= SERIES_WATCHED_FRACTION) {
+            if (progress >= WATCHED_FRACTION) {
                 Icon(NbrIcons.CircleCheck, "Assistido", tint = BrandColors.Success, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp))
             }
         }
@@ -395,11 +419,12 @@ private fun EpisodeListRow(
     episode: MediaItemSummary,
     progress: Float,
     showCovers: Boolean,
+    modifier: Modifier,
     onPlay: () -> Unit,
     onLongClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
@@ -411,14 +436,14 @@ private fun EpisodeListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
-            SeriesEpisodeThumb(episode, progress, showCovers, showTrack = progress > 0f && progress < SERIES_WATCHED_FRACTION, width = 176, height = 99, radius = 8)
+            SeriesEpisodeThumb(episode, progress, showCovers, showTrack = progress > 0f && progress < WATCHED_FRACTION, width = 176, height = 99, radius = 8)
             Icon(NbrIcons.PlayFilled, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center).size(26.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(episode.seriesEpisodeTitle(), style = NbrType.Secondary.copy(fontWeight = FontWeight.Bold), color = SeriesText,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (progress >= SERIES_WATCHED_FRACTION) Icon(NbrIcons.CircleCheck, "Assistido", tint = BrandColors.Success, modifier = Modifier.size(18.dp))
+                if (progress >= WATCHED_FRACTION) Icon(NbrIcons.CircleCheck, "Assistido", tint = BrandColors.Success, modifier = Modifier.size(18.dp))
             }
             if (episode.durationSeconds > 0) Text(durationLabel(episode.durationSeconds), style = NbrType.Caption.copy(fontSize = 11.sp), color = BrandColors.TextMuted)
             episode.synopsis?.trim()?.takeIf { it.isNotEmpty() }?.let {
@@ -431,7 +456,7 @@ private fun EpisodeListRow(
 
 /** "Assistir T1:E1" / "Continuar T2:E5" (sem números: só o verbo). */
 private fun playLabelWide(ep: MediaItemSummary, progress: Float): String {
-    val verb = if (progress > 0f && progress < SERIES_WATCHED_FRACTION) "Continuar" else "Assistir"
+    val verb = if (progress > 0f && progress < FINISHED_FRACTION) "Continuar" else "Assistir"
     val s = ep.seasonNumber
     val e = ep.episodeNumber
     return if (s != null && e != null) "$verb T$s:E$e" else verb

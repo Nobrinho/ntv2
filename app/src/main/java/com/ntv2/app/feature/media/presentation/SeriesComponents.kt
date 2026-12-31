@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,20 +37,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -60,11 +65,14 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.FINISHED_FRACTION
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.WATCHED_FRACTION
 import com.ntv2.app.core.ui.BrandColors
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.glideActive
 import com.ntv2.app.core.ui.glideTarget
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.trapFocus
 import com.ntv2.app.feature.media.domain.MediaItemSummary
 import kotlin.math.roundToInt
 
@@ -75,9 +83,6 @@ import kotlin.math.roundToInt
 
 /** "text" do protótipo (#F5F5F7). */
 internal val SeriesText = com.ntv2.app.core.ui.BrandColors.TextPrimary
-
-/** A partir daqui o episódio conta como assistido (créditos finais não são vistos). */
-internal const val SERIES_WATCHED_FRACTION = 0.92f
 
 /** Chip 2.5 (repouso): fill + contorno sutil, texto text-2. Celular 32/13; TV 26/11. */
 @Composable
@@ -202,7 +207,7 @@ internal fun SeriesSeasonProgress(watched: Int, total: Int, tv: Boolean, modifie
 internal enum class SeriesEpisodeState { None, Current, Watched }
 
 internal fun seriesEpisodeState(progress: Float): SeriesEpisodeState = when {
-    progress >= SERIES_WATCHED_FRACTION -> SeriesEpisodeState.Watched
+    progress >= WATCHED_FRACTION -> SeriesEpisodeState.Watched
     progress > 0f -> SeriesEpisodeState.Current
     else -> SeriesEpisodeState.None
 }
@@ -217,6 +222,17 @@ internal fun MediaItemSummary.seriesEpisodeTitle(): String {
         name.isNotEmpty() -> name
         else -> "Episódio"
     }
+}
+
+/** Título do reporte: "Série · T1E3 · Nome"; o nome do episódio sozinho não diz qual é. */
+internal fun episodeReportTitle(seriesTitle: String, episode: MediaItemSummary): String {
+    val s = episode.seasonNumber
+    val e = episode.episodeNumber
+    return listOfNotNull(
+        seriesTitle,
+        if (s != null && e != null) "T${s}E$e" else null,
+        episode.title.trim().takeIf { it.isNotEmpty() }
+    ).joinToString(" · ")
 }
 
 /** "58min · sinopse" (partes ausentes somem). */
@@ -246,6 +262,7 @@ internal fun SeriesEpisodeCard(
     animationsEnabled: Boolean = true,
     onPlay: () -> Unit = {},
     onRestart: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val state = seriesEpisodeState(progress)
@@ -320,7 +337,7 @@ internal fun SeriesEpisodeCard(
         exit = if (animationsEnabled) androidx.compose.animation.shrinkVertically(tween(180)) + fadeOut(tween(180))
             else androidx.compose.animation.ExitTransition.None
     ) {
-        SeriesEpisodeDetails(episode, progress, onPlay, onRestart)
+        SeriesEpisodeDetails(episode, progress, onPlay, onRestart, onReport)
     }
     }
 }
@@ -335,12 +352,14 @@ internal fun MediaItemSummary.episodeFacts(): String = listOfNotNull(
 ).joinToString(" · ")
 
 /** Detalhes do episódio dentro do card aberto: dados, sinopse inteira e Assistir/Recomeçar (foco no Assistir). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SeriesEpisodeDetails(
     episode: MediaItemSummary,
     progress: Float,
     onPlay: () -> Unit,
-    onRestart: (() -> Unit)?
+    onRestart: (() -> Unit)?,
+    onReport: (() -> Unit)?
 ) {
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(episode.mediaId) {
@@ -350,7 +369,7 @@ private fun SeriesEpisodeDetails(
             androidx.compose.runtime.withFrameNanos { }
         }
     }
-    val started = progress > 0f && progress < SERIES_WATCHED_FRACTION
+    val started = progress > 0f && progress < FINISHED_FRACTION
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -361,7 +380,11 @@ private fun SeriesEpisodeDetails(
         episode.synopsis?.trim()?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = NbrType.Secondary, color = BrandColors.TextSecondary)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // FlowRow: três botões não cabem na largura de um celular estreito.
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             com.ntv2.app.core.ui.BrandButton(onClick = onPlay, modifier = Modifier.focusRequester(playFocus)) {
                 Icon(NbrIcons.PlayFilled, contentDescription = null, tint = BrandColors.OnCta, modifier = Modifier.size(14.dp))
                 com.ntv2.app.core.ui.BrandButtonLabel(if (started) "Continuar" else "Assistir")
@@ -370,6 +393,12 @@ private fun SeriesEpisodeDetails(
                 com.ntv2.app.core.ui.BrandButton(onClick = onRestart, style = com.ntv2.app.core.ui.BrandButtonStyle.Secondary) {
                     Icon(NbrIcons.RotateCcw, contentDescription = null, tint = SeriesText, modifier = Modifier.size(14.dp))
                     com.ntv2.app.core.ui.BrandButtonLabel("Recomeçar")
+                }
+            }
+            if (onReport != null) {
+                com.ntv2.app.core.ui.BrandButton(onClick = onReport, style = com.ntv2.app.core.ui.BrandButtonStyle.Secondary) {
+                    Icon(NbrIcons.Flag, contentDescription = null, tint = SeriesText, modifier = Modifier.size(14.dp))
+                    com.ntv2.app.core.ui.BrandButtonLabel("Reportar")
                 }
             }
         }
@@ -478,8 +507,8 @@ internal fun BoxScope.SeriesSheet(
                 .clip(shape)
                 .background(BrandColors.Surface)
                 .border(1.dp, BrandColors.BorderSubtle, shape)
-                // Engole toques no painel (não fecham o sheet).
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                // Engole toques no painel (não fecham o sheet), sem virar parada do D-pad.
+                .pointerInput(Unit) { detectTapGestures {} }
                 .navigationBarsPadding()
                 .padding(start = 24.dp, top = 10.dp, end = 24.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -499,7 +528,14 @@ internal fun BoxScope.SeriesSheet(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            content()
+            // Controle remoto: o foco entra na 1ª opção e não volta aos itens cobertos pelo sheet.
+            val optionsFocus = remember { FocusRequester() }
+            LaunchedEffect(visible) {
+                if (!visible) return@LaunchedEffect
+                withFrameNanos { }
+                runCatching { optionsFocus.requestFocus() }
+            }
+            Column(Modifier.focusRequester(optionsFocus).trapFocus(enabled = visible), content = content)
         }
     }
 }
@@ -554,12 +590,17 @@ internal fun SeriesSheetAction(
     color: Color = SeriesText,
     onClick: () -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .glideTarget(10.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .background(if (focused) Color.White.copy(alpha = 0.1f) else Color.Transparent)
+            .padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

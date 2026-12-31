@@ -109,10 +109,11 @@ fun AppNavHost(
             else -> 1_000
         }
     }
+    // Do NavHost, não da tela do player: ela sai da composição ao trocar de episódio.
+    val playNextScope = rememberCoroutineScope()
     var showExitDialog by remember { mutableStateOf(false) }
     // Sinal para a tela de baixo restaurar o foco quando o "Fechar o aplicativo?" é cancelado.
     var focusRestoreSignal by remember { mutableStateOf(0) }
-    var openChannelPickerRequest by remember { mutableStateOf(0) }
     // Pedidos vindos do rail das Configurações: abrir a busca / atualizar a Biblioteca.
     var openSearchRequest by remember { mutableStateOf(0) }
     var refreshLibraryRequest by remember { mutableStateOf(0) }
@@ -130,6 +131,10 @@ fun AppNavHost(
     // logado (ex.: atualizou o app) nunca a vê. replayOnboarding = reaberta pelas Configurações.
     var showOnboarding by rememberSaveable { mutableStateOf(false) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
+    // Tour "Como usar o app" e dicas por tela: uma vez por perfil, ou de novo pelas Configurações.
+    val tour = remember { com.ntv2.app.core.ui.tour.TourState() }
+    val tourAdaptive = rememberAdaptiveLayoutInfo()
+    val isTvDevice = tourAdaptive.isTv
     LaunchedEffect(Unit) {
         val prefs = appContainer.userPreferencesDataStore
         if (prefs.onboardingCompleted.first()) return@LaunchedEffect
@@ -242,6 +247,30 @@ fun AppNavHost(
           }
       }
   }
+  val toursSeen by appContainer.userPreferencesDataStore.toursSeen.collectAsStateWithLifecycle(initialValue = null)
+  fun goToLibrary() {
+      if (navController.currentDestination?.route == RoutePath.MEDIA_LIBRARY) return
+      navController.navigate(RoutePath.MEDIA_LIBRARY) {
+          popUpTo(RoutePath.MEDIA_LIBRARY) { inclusive = false }
+          launchSingleTop = true
+      }
+  }
+  // Cada passo do tour leva o app à tela dele (também ao voltar um passo).
+  LaunchedEffect(tour.current) {
+      val place = tour.current?.place ?: return@LaunchedEffect
+      profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Switcher
+          .takeIf { place == com.ntv2.app.core.ui.tour.TourPlace.ProfileMenu }
+      if (place == com.ntv2.app.core.ui.tour.TourPlace.Settings) navController.navigate(RoutePath.SETTINGS) { launchSingleTop = true }
+      else goToLibrary()
+  }
+  tour.onEnd = { id, main ->
+      rootScope.launch { appContainer.userPreferencesDataStore.setTourSeen(id) }
+      if (main) {
+          profileScreen = null
+          goToLibrary()
+          focusRestoreSignal++
+      }
+  }
   val profileActions = remember(activeProfileId, profileList, notificationsState.unread) {
       com.ntv2.app.core.profiles.ProfileActions(
           current = profileList.firstOrNull { it.id == activeProfileId } ?: profileList.firstOrNull(),
@@ -249,6 +278,17 @@ fun AppNavHost(
           openManage = { profileScreen = com.ntv2.app.feature.profiles.presentation.ProfileScreen.Manage },
           hasUnreadNotifications = notificationsState.unread,
           openRequests = if (requestsRepo == null) null else { q -> requestsQuery = q; showRequests = true }
+      )
+  }
+
+  val startMainTour = {
+      tour.start(
+          "$activeProfileId:$MAIN_TOUR",
+          com.ntv2.app.core.ui.tour.mainTourSteps(
+              isTv = isTvDevice,
+              requests = requestsRepo != null && profileActions.current?.kids != true,
+              notifications = notificationsRepo != null
+          )
       )
   }
 
@@ -301,7 +341,8 @@ fun AppNavHost(
        com.ntv2.app.core.ui.LocalFocusRestoreSignal provides focusRestoreSignal,
        com.ntv2.app.core.ui.LocalAnimationsEnabled provides globalAnimations,
        com.ntv2.app.core.profiles.LocalProfileActions provides profileActions,
-       com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack
+       com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack,
+       com.ntv2.app.core.ui.tour.LocalTour provides tour
    ) {
     NavHost(
         navController = navController,
@@ -420,8 +461,6 @@ fun AppNavHost(
             }
             MediaLibraryScreen(
                 viewModel = mediaViewModel,
-                openChannelPickerRequest = openChannelPickerRequest,
-                onChannelPickerConsumed = { openChannelPickerRequest = 0 },
                 openSearchRequest = openSearchRequest,
                 onSearchRequestConsumed = { openSearchRequest = 0 },
                 refreshRequest = refreshLibraryRequest,
@@ -474,15 +513,13 @@ fun AppNavHost(
                 onChangeMinDuration = { scope.launch { settings.updateMinDurationMinutes(it) } },
                 onChangeCardLoadingStyle = { style -> scope.launch { settings.updateCardLoadingStyle(style.name) } },
                 onShowIntro = { replayOnboarding = true; showOnboarding = true },
+                onShowGuide = {
+                    // As dicas por tela também voltam a aparecer.
+                    rootScope.launch { appContainer.userPreferencesDataStore.clearToursSeen(activeProfileId) }
+                    startMainTour()
+                },
                 onManageChannels = {
                     navController.navigate(RoutePath.CHANNEL_SELECTION) { launchSingleTop = true }
-                },
-                onOpenListedChannels = {
-                    openChannelPickerRequest += 1
-                    navController.navigate(RoutePath.MEDIA_LIBRARY) {
-                        popUpTo(RoutePath.MEDIA_LIBRARY) { inclusive = false }
-                        launchSingleTop = true
-                    }
                 },
                 onLogout = {
                     // Aguarda o logout concluir (recria o cliente TDLib) ANTES de ir ao Login —
@@ -531,7 +568,8 @@ fun AppNavHost(
                 onReplaceInstalledApp = updateViewModel::replaceInstalledApp,
                 onCancelUpdateDownload = updateViewModel::cancelDownload,
                 indexStatus = indexStatus,
-                onRefreshIndex = { scope.launch { searchIndex.refresh() } },
+                indexLocked = appContainer.accountRepository?.catalogLocked?.collectAsStateWithLifecycle()?.value == true,
+                onRefreshIndex = { scope.launch { searchIndex.refresh(byUser = true) } },
                 runConnectionTest = {
                     com.ntv2.app.core.network.ConnectionTester(
                         navController.context,
@@ -594,6 +632,23 @@ fun AppNavHost(
                 viewModel = playerViewModel,
                 onBack = { navController.popBackStack() },
                 onPlayNext = { next ->
+                    // Sem isto o episódio aberto pelo próximo automático não entrava no histórico.
+                    playNextScope.launch {
+                        runCatching {
+                            appContainer.playbackProgressStore.recordOpened(
+                                com.ntv2.app.core.player.progress.WatchedMediaMeta(
+                                    mediaId = next.mediaId,
+                                    channelId = next.mediaId.substringBeforeLast('_').toLongOrNull() ?: 0L,
+                                    channelTitle = next.channelName,
+                                    title = next.title,
+                                    posterPath = next.thumbnailPath,
+                                    thumbnailPath = null,
+                                    durationSeconds = next.durationSeconds,
+                                    genres = appContainer.mediaDetailsCache.get(next.mediaId)?.genres
+                                )
+                            )
+                        }
+                    }
                     // Substitui o player atual pelo do próximo episódio (não empilha players).
                     navController.navigate(
                         RoutePath.playbackPlaceholder(
@@ -613,15 +668,33 @@ fun AppNavHost(
 
    }
 
-    val canShowUpdatePrompt = !showSplash && !showOnboarding &&
+    val canShowUpdatePrompt = !showSplash && !showOnboarding && tour.current == null &&
         currentRoute != RoutePath.LOGIN &&
         currentRoute != RoutePath.PLAYBACK_PLACEHOLDER &&
         (updateState.mandatory || dismissedUpdatePromptVersion != updateState.update?.versionCode)
+    // Aparelho bloqueado pelo administrador (403 BLOCKED): avisa uma vez por execução. Os detalhes e o
+    // identificador para suporte ficam em Configurações > Minha conta.
+    val accountBlocked = appContainer.accountRepository?.blocked?.collectAsStateWithLifecycle()?.value == true
+    var blockedNoticeSeen by rememberSaveable { mutableStateOf(false) }
+    val showBlockedNotice = accountBlocked && !blockedNoticeSeen && !showSplash && !showOnboarding && tour.current == null
+    // Índice recusado (403 CATALOG_LOCKED): só membro do NBRlib o baixa (ou o vínculo com o Telegram não
+    // completou). Os outros canais funcionam sem ele, então só avisa quem pediu para atualizar, uma vez
+    // por execução, e depois da tentativa de vínculo: antes disso a recusa é esperada.
+    val catalogLocked = appContainer.accountRepository?.catalogLocked?.collectAsStateWithLifecycle()?.value == true
+    val linkChecked = appContainer.telegramLinkRepository?.checked?.collectAsStateWithLifecycle()?.value == true
+    val libraryIndexStatus by appContainer.searchIndexRepository.status.collectAsStateWithLifecycle()
+    var catalogNoticeSeen by rememberSaveable { mutableStateOf(false) }
+    val showCatalogNotice = catalogLocked && linkChecked && libraryIndexStatus.userRefreshes > 0 && !accountBlocked &&
+        !catalogNoticeSeen && !showSplash && !showOnboarding && tour.current == null &&
+        currentRoute != RoutePath.PLAYBACK_PLACEHOLDER
     // Diálogo global aberto: os perfis soltam a trava de foco para o diálogo poder pegá-lo.
-    val globalDialogOpen = showExitDialog ||
+    val globalDialogOpen = showExitDialog || showBlockedNotice || showCatalogNotice ||
         (canShowUpdatePrompt && com.ntv2.app.feature.update.presentation.updateDialogVisible(updateState))
     // A pilha também dentro dos perfis: telas internas (ex.: o teclado do PIN) registram o próprio item inicial.
-    androidx.compose.runtime.CompositionLocalProvider(com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.ntv2.app.core.ui.LocalInitialFocusStack provides initialFocusStack,
+        com.ntv2.app.core.ui.tour.LocalTour provides tour
+    ) {
     com.ntv2.app.feature.profiles.presentation.ProfilesHost(
         store = profileStore,
         screen = profileScreen,
@@ -672,11 +745,7 @@ fun AppNavHost(
         )
     }
 
-    // Aparelho bloqueado pelo administrador (403 BLOCKED): avisa uma vez por execução. Os detalhes e o
-    // identificador para suporte ficam em Configurações > Minha conta.
-    val accountBlocked = appContainer.accountRepository?.blocked?.collectAsStateWithLifecycle()?.value == true
-    var blockedNoticeSeen by rememberSaveable { mutableStateOf(false) }
-    if (accountBlocked && !blockedNoticeSeen && !showSplash && !showOnboarding) {
+    if (showBlockedNotice) {
         com.ntv2.app.core.ui.ConfirmDialog(
             title = "Aparelho bloqueado",
             message = "O administrador bloqueou este aparelho: busca, sincronização e denúncias estão pausadas. " +
@@ -692,17 +761,11 @@ fun AppNavHost(
         )
     }
 
-    // Catálogo recusado (403 CATALOG_LOCKED): o vínculo com o Telegram é automático, então falta entrar
-    // no canal (ou o vínculo não completou). Avisa uma vez por execução.
-    // Só depois do login no Telegram e da tentativa de vínculo: antes disso a recusa é esperada.
-    val catalogLocked = appContainer.accountRepository?.catalogLocked?.collectAsStateWithLifecycle()?.value == true
-    val linkChecked = appContainer.telegramLinkRepository?.checked?.collectAsStateWithLifecycle()?.value == true
-    var catalogNoticeSeen by rememberSaveable { mutableStateOf(false) }
-    if (catalogLocked && linkChecked && !accountBlocked && !catalogNoticeSeen && !showSplash && !showOnboarding) {
+    if (showCatalogNotice) {
         com.ntv2.app.core.ui.ConfirmDialog(
-            title = "Catálogo indisponível",
-            message = "O catálogo é só para quem está no canal do NBR Play. Entre no canal com o Telegram " +
-                "deste aparelho e abra o app de novo.",
+            title = "Índice só para o canal NBRlib",
+            message = "Os seus outros canais funcionam normalmente sem ele. O índice organiza os filmes e séries do NBRlib: " +
+                "para baixá-lo, entre nesse canal com o Telegram deste aparelho e abra o app de novo.",
             icon = com.ntv2.app.core.ui.icons.NbrIcons.TriangleAlert,
             confirmLabel = "Entendi",
             confirmIcon = com.ntv2.app.core.ui.icons.NbrIcons.ShieldCheck,
@@ -734,6 +797,27 @@ fun AppNavHost(
             }
         )
     }
+
+    // Depois do que cobre a tela: o tour não começa por cima de outro aviso ou tela.
+    val tourBlocked = showSplash || showOnboarding || globalDialogOpen || loggingOut || showNotifications || showRequests ||
+        profileScreen != null || !profilePickedThisRun || !libraryReady || currentRoute != RoutePath.MEDIA_LIBRARY
+    // O infantil não recebe o tour nem as dicas sozinho (são para quem administra o app).
+    val tourAllowed = !tourBlocked && tour.current == null && !tour.closing && profileActions.current?.kids == false
+    val nextTour: String? = toursSeen?.let { seen ->
+        when {
+            !tourAllowed -> null
+            "$activeProfileId:$MAIN_TOUR" !in seen -> MAIN_TOUR
+            else -> tour.tips.sorted().firstOrNull { "$activeProfileId:${it.name}" !in seen }?.name
+        }
+    }
+    LaunchedEffect(nextTour, activeProfileId) {
+        val name = nextTour ?: return@LaunchedEffect
+        // Espera a tela assentar: se algo mudar nesse meio tempo, este efeito é cancelado.
+        kotlinx.coroutines.delay(700)
+        if (name == MAIN_TOUR) startMainTour()
+        else tour.start("$activeProfileId:$name", com.ntv2.app.core.ui.tour.tipSteps(com.ntv2.app.core.ui.tour.TourTip.valueOf(name), isTvDevice, tapPlays = tourAdaptive.useTvLayout))
+    }
+    com.ntv2.app.core.ui.tour.TourOverlay(tour, keyNavigation = isTvDevice, animations = globalAnimations)
 
     // Intro de marca por cima de tudo, enquanto o app carrega por trás.
     if (showSplash) {
@@ -785,6 +869,8 @@ fun AppNavHost(
 
 /** Espera máxima do splash pelo carregamento (conta desde a abertura, intro incluída). */
 private const val SPLASH_MAX_WAIT_MS = 8_000L
+
+private const val MAIN_TOUR = "tour"
 
 @Composable
 private fun LogoutOverlay() {

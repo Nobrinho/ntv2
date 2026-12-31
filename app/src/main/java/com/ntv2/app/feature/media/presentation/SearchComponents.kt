@@ -213,60 +213,41 @@ internal fun SearchFilterOptionChip(
     }
 }
 
-/**
- * Resultado da busca do celular (13): cartão surface com contorno sutil, raio 14, padding 10;
- * capa 56×80 raio 8; título 15/600 + meta 12/400 muted; selo de qualidade à direita.
- */
+/** Resultado da busca do celular/tablet: capa 16:9 (a mesma do "Continuar assistindo") com o selo; título e meta embaixo. */
 @Composable
-internal fun SearchResultRow(
+internal fun SearchResultCard(
     title: String,
     meta: String,
     badge: String?,
-    cover: String?,
-    cardLoadingStyle: com.ntv2.app.core.ui.CardLoadingStyle,
-    animationsEnabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    cover: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(BrandColors.Surface)
-            .border(1.dp, BrandColors.BorderSubtle, shape)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .height(80.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(BrandColors.SurfaceAlt),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(BrandShapes.Md)
+                .background(BrandColors.SurfaceAlt)
         ) {
-            if (cover != null) {
-                com.ntv2.app.core.ui.CoverWithLoading(
-                    cover = cover,
-                    contentDescription = title,
-                    style = cardLoadingStyle,
-                    animationsEnabled = animationsEnabled,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(NbrIcons.Clapperboard, contentDescription = null, tint = BrandColors.TextMuted, modifier = Modifier.size(20.dp))
-            }
+            // Fica atrás da capa: aparece só quando não há nenhuma.
+            Icon(
+                NbrIcons.Clapperboard, contentDescription = null, tint = BrandColors.TextMuted,
+                modifier = Modifier.align(Alignment.Center).size(20.dp)
+            )
+            cover()
+            if (badge != null) QualityTag(
+                badge,
+                Modifier.align(Alignment.TopStart).padding(6.dp).clip(BrandShapes.Xs).background(Color(0xB3000000))
+            )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = NbrType.ItemTitle, color = TEXT_PRIMARY, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (meta.isNotBlank()) {
-                Text(meta, style = NbrType.Caption, color = BrandColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Text(title, style = NbrType.BodyStrong, color = TEXT_PRIMARY, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotBlank()) {
+            Text(meta, style = NbrType.Caption, color = BrandColors.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (badge != null) QualityTag(badge)
     }
 }
 

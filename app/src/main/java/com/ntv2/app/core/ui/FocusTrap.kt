@@ -8,11 +8,11 @@ import androidx.compose.ui.focus.focusProperties
 
 /**
  * Prende o foco do D-pad dentro deste grupo: nenhuma direção consegue levar o foco para fora
- * (evita focar itens invisíveis por trás de overlays/modais).
+ * (evita focar itens invisíveis por trás de overlays/modais). [enabled] = false solta o foco (saída animada).
  */
 @OptIn(ExperimentalComposeUiApi::class)
-fun Modifier.trapFocus(): Modifier =
-    this.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
+fun Modifier.trapFocus(enabled: Boolean = true): Modifier =
+    this.focusProperties { exit = { if (enabled) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()
 
 /** Ao entrar neste grupo pelo D-pad, o foco vai sempre para [target] (se houver). */
 @OptIn(ExperimentalComposeUiApi::class)

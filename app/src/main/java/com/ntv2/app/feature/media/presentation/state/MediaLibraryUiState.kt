@@ -30,8 +30,15 @@ data class MediaCardUi(
     val genres: List<String> = emptyList(),
     /** Ano e classificação ("Livre", "14"), para a linha de dados do destaque da home. */
     val year: Int? = null,
-    val ageRating: String? = null
-)
+    val ageRating: String? = null,
+    /** Card de "Continuar assistindo" de uma série: [mediaId] é o episódio a tocar, [title] o da série. */
+    val seriesTmdbId: Long? = null,
+    /** "T1 · E3" do episódio a tocar (só com [seriesTmdbId]). */
+    val episodeLabel: String? = null
+) {
+    /** Identidade do card na trilha: a da série não muda quando o episódio avança. */
+    val continueKey: String get() = seriesTmdbId?.let { "series_$it" } ?: mediaId
+}
 
 /** Uma linha do Histórico: card + se foi concluído + quando foi atualizado (para agrupar por dia). */
 data class HistoryEntryUi(
@@ -223,4 +230,16 @@ data class MediaLibraryUiState(
     val seriesLastWatched: Map<Long, String> = emptyMap(),
     val focusRestoreNonce: Long = 0,
     val pendingNavigation: MediaNavigationPayload? = null
-)
+) {
+    /**
+     * Canal do catálogo próprio (NBRlib ou o backup NBR Play): só nele aparecem "Continuar assistindo" e
+     * "Recomendados para você". Canal de terceiros mostra só a grade.
+     */
+    val ownChannel: Boolean get() = catalogChannel || activeChannelId in OWN_CHANNELS
+}
+
+/** NBRlib e NBR Play: pelo id, porque o NBRlib sem índice e o backup não são [MediaLibraryUiState.catalogChannel]. */
+private val OWN_CHANNELS = setOf(-1003819811669L, -1004483833987L)
+
+/** Vídeo do NBRlib ou do NBR Play, pelo canal do [MediaCardUi.mediaId] ("canal_mensagem"). */
+val MediaCardUi.fromOwnChannel: Boolean get() = mediaId.substringBeforeLast('_').toLongOrNull() in OWN_CHANNELS

@@ -102,6 +102,8 @@ internal fun GestureAdjustmentOverlay(
 internal fun StreamingControlsOverlay(
     modifier: Modifier,
     title: String,
+    /** "Série · Temporada 1", na linha de baixo do título; null em filme. */
+    seriesLine: String?,
     year: Int?,
     animationsEnabled: Boolean,
     tracks: MediaTracksInfo,
@@ -141,6 +143,7 @@ internal fun StreamingControlsOverlay(
         PortraitControlsOverlay(
             modifier = modifier,
             title = title,
+            seriesLine = seriesLine,
             tracks = tracks,
             isPlaying = isPlaying,
             positionMs = positionMs,
@@ -173,6 +176,7 @@ internal fun StreamingControlsOverlay(
     LandscapeControlsOverlay(
         modifier = modifier,
         title = title,
+        seriesLine = seriesLine,
         year = year,
         animationsEnabled = animationsEnabled,
         tracks = tracks,
@@ -210,6 +214,8 @@ internal fun StreamingControlsOverlay(
 internal fun LandscapeControlsOverlay(
     modifier: Modifier,
     title: String,
+    /** "Série · Temporada 1", na linha de baixo do título; null em filme. */
+    seriesLine: String?,
     year: Int?,
     animationsEnabled: Boolean,
     tracks: MediaTracksInfo,
@@ -253,7 +259,7 @@ internal fun LandscapeControlsOverlay(
     val ccEnabled = tracks.subtitles.isNotEmpty()
     val audioEnabled = tracks.audios.size > 1
     val settingsEnabled = audioEnabled || ccEnabled
-    val meta = playerMetaLine(tracks)
+    val meta = listOfNotNull(seriesLine, playerMetaLine(tracks)).joinToString(" · ").ifBlank { null }
     // Link horizontal explícito com D-pad (TV ou controle conectado); só toque deixa a navegação espacial.
     fun Modifier.hLink(left: FocusRequester? = null, right: FocusRequester? = null): Modifier =
         if (!keyNavigation) this else this.focusProperties {
@@ -535,6 +541,8 @@ internal fun LandscapeControlsOverlay(
 internal fun PortraitControlsOverlay(
     modifier: Modifier,
     title: String,
+    /** "Série · Temporada 1", na linha de baixo do título; null em filme. */
+    seriesLine: String?,
     tracks: MediaTracksInfo,
     isPlaying: Boolean,
     positionMs: Long,
@@ -619,14 +627,25 @@ internal fun PortraitControlsOverlay(
                 )
             }
 
-            Text(
-                text = title,
-                color = com.ntv2.app.core.ui.BrandColors.TextPrimary,
-                // Mesmo peso do título do player no protótipo (17/700), um pouco maior em pé.
-                style = com.ntv2.app.core.ui.NbrType.SheetTitle,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    color = com.ntv2.app.core.ui.BrandColors.TextPrimary,
+                    // Mesmo peso do título do player no protótipo (17/700), um pouco maior em pé.
+                    style = com.ntv2.app.core.ui.NbrType.SheetTitle,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (seriesLine != null) {
+                    Text(
+                        seriesLine,
+                        color = com.ntv2.app.core.ui.BrandColors.TextSecondary,
+                        style = com.ntv2.app.core.ui.NbrType.Caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
         Column(

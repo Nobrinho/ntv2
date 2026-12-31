@@ -55,6 +55,8 @@ data class PlayerScreenUiState(
     val upNext: com.ntv2.app.feature.media.domain.UpNextEpisode? = null,
     /** Próximo episódio conhecido desde o início (botão "Próximo" nos controles); null em filme/último. */
     val nextEpisode: com.ntv2.app.feature.media.domain.UpNextEpisode? = null,
+    /** Número do episódio e total da temporada; null em filme ou série fora do índice. */
+    val episode: com.ntv2.app.feature.media.domain.EpisodeInfo? = null,
     /** Abertura/resumo do episódio (botão "Pular"); vazio em filme ou sem tempos. */
     val skip: List<com.ntv2.app.feature.media.domain.SkipSegment> = emptyList(),
     /** Velocidade de rede (bytes/s) exibida no painel "Estado da rede". */
@@ -192,7 +194,9 @@ class PlayerScreenViewModel(
                 } else null
                 // A fila é preenchida em segundo plano depois que o player abre: consulta de novo a cada snapshot.
                 val known = lastRequest?.mediaId?.let { upNextQueue?.nextAfter(it) }
-                _uiState.update { it.copy(snapshot = snapshot, upNext = next, nextEpisode = known) }
+                // Idem: o catálogo de séries pode carregar com o vídeo já aberto.
+                val info = lastRequest?.mediaId?.let { com.ntv2.app.feature.media.domain.EpisodeInfos[it] }
+                _uiState.update { it.copy(snapshot = snapshot, upNext = next, nextEpisode = known, episode = info) }
             }
         }
         // Amostra contínua para o painel "Estado da rede": velocidade de download (suavizada) e o
@@ -496,6 +500,7 @@ class PlayerScreenViewModel(
             it.copy(
                 loadError = null, loadingHint = null, downloadProgress = null,
                 nextEpisode = upNextQueue?.nextAfter(request.mediaId),
+                episode = com.ntv2.app.feature.media.domain.EpisodeInfos[request.mediaId],
                 skip = com.ntv2.app.feature.media.domain.SkipTimes[request.mediaId]
             )
         }
@@ -664,8 +669,8 @@ class PlayerScreenViewModel(
                     fail(
                         PlayerLoadError(
                             title = "Parte ${part.part} de ${part.total} indisponível",
-                            message = "Essa parte do filme não está no canal (ou ainda não terminou de ser enviada). " +
-                                "Avise quem postou o filme.",
+                            message = "Essa parte do vídeo não está no canal (ou ainda não terminou de ser enviada). " +
+                                "Avise quem postou.",
                             detail = state.message
                         )
                     )
@@ -719,7 +724,7 @@ class PlayerScreenViewModel(
                     continue
                 }
                 val hint = if (!everPlayed && t - startedAt >= SLOW_START_HINT_MS) {
-                    PartsTexts.indexHint(snap.parts)
+                    PartsTexts.indexHint(snap.parts, episode = uiState.value.episode != null)
                 } else null
                 _uiState.update {
                     it.copy(

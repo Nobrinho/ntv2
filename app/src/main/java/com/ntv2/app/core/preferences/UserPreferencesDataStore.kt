@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.ntv2.app.core.ui.CardLoadingStyle
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -26,6 +27,7 @@ class UserPreferencesDataStore(
     private val nativeBlurGlowKey = booleanPreferencesKey("ambient_native_blur")
     private val cardLoadingStyleKey = stringPreferencesKey("card_loading_style")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed")
+    private val toursSeenKey = stringSetPreferencesKey("tours_seen")
 
     val minDurationMinutes: Flow<Int> = context.dataStore.data.map { prefs: Preferences ->
         prefs[minDurationKey] ?: 15
@@ -100,5 +102,19 @@ class UserPreferencesDataStore(
 
     suspend fun setOnboardingCompleted(value: Boolean) {
         context.dataStore.edit { prefs -> prefs[onboardingCompletedKey] = value }
+    }
+
+    /** Tour e dicas já vistos neste aparelho, no formato "perfil:tour". */
+    val toursSeen: Flow<Set<String>> = context.dataStore.data.map { it[toursSeenKey].orEmpty() }
+
+    suspend fun setTourSeen(id: String) {
+        context.dataStore.edit { prefs -> prefs[toursSeenKey] = prefs[toursSeenKey].orEmpty() + id }
+    }
+
+    /** Rever: o tour e as dicas do perfil voltam a aparecer. */
+    suspend fun clearToursSeen(profileId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[toursSeenKey] = prefs[toursSeenKey].orEmpty().filterNot { it.startsWith("$profileId:") }.toSet()
+        }
     }
 }

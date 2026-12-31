@@ -3,6 +3,7 @@ package com.ntv2.app.feature.media.presentation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -71,7 +72,7 @@ internal fun SearchStatusText(
 
 internal fun resultCountLabel(count: Int): String = if (count == 1) "1 resultado" else "$count resultados"
 
-/** Resultados da busca no celular (13): lista de cartões (séries primeiro). */
+/** Resultados da busca no celular e no tablet: grade de capas 16:9 (séries primeiro). */
 @Composable
 internal fun TouchSearchResultsGrid(
     query: String,
@@ -106,35 +107,34 @@ internal fun TouchSearchResultsGrid(
     LaunchedEffect(shouldLoadMore, hasMore, loadingMore) {
         if (shouldLoadMore && hasMore && !loadingMore) onLoadMore()
     }
+    val coverImage: @Composable (String, String) -> Unit = { cover, title ->
+        com.ntv2.app.core.ui.CoverWithLoading(cover, title, cardLoadingStyle, animationsEnabled, Modifier.fillMaxSize())
+    }
 
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(1),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(150.dp),
         state = gridState,
         modifier = modifier,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 24.dp, end = 24.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         items(visibleSeries, key = { "series_${it.tmdbId}" }, contentType = { "series" }) { s ->
-            SearchResultRow(
-                title = s.title,
-                meta = s.searchMeta(),
-                badge = "SÉRIE",
-                cover = if (showCovers) (s.posterUrl ?: s.backdropUrl)?.let { com.ntv2.app.core.ui.gridCoverUrl(it) } else null,
-                cardLoadingStyle = cardLoadingStyle,
-                animationsEnabled = animationsEnabled,
-                onClick = { onSeriesSelect(s) }
-            )
+            SearchResultCard(s.title, s.searchMeta(), badge = "SÉRIE", onClick = { onSeriesSelect(s) }) {
+                WideCover(showCovers, s.thumbUrl, s.backdropUrl, s.logoUrl, frame = null, poster = s.posterUrl) { coverImage(it, s.title) }
+            }
         }
         items(visibleResults, key = { it.mediaId }, contentType = { "media" }) { media ->
-            SearchResultRow(
+            SearchResultCard(
                 title = media.title,
                 meta = media.searchMeta(),
                 badge = com.ntv2.app.core.player.VideoResolution.label(height = media.videoHeight),
-                cover = if (showCovers) (media.posterPath ?: media.thumbnailPath)?.let { com.ntv2.app.core.ui.gridCoverUrl(it) } else null,
-                cardLoadingStyle = cardLoadingStyle,
-                animationsEnabled = animationsEnabled,
                 onClick = { onSelect(media) }
-            )
+            ) {
+                WideCover(
+                    showCovers, media.thumbPath, media.backdropPath, media.logoPath, media.thumbnailPath, media.posterPath
+                ) { coverImage(it, media.title) }
+            }
         }
         if (totalCovers > 0) {
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
@@ -201,6 +201,8 @@ internal fun SearchResultsList(
         if (shouldLoadMore && hasMore && !loadingMore) onLoadMore()
     }
 
+    // Sem isto o Compose da TV reposiciona a grade a cada foco, mesmo andando na mesma linha.
+    scrollOnlyIfHidden {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(columns),
         state = listState,
@@ -244,6 +246,7 @@ internal fun SearchResultsList(
                 SearchEmptyPanel(query = query, tv = true, failed = searchFailed, actionModifier = emptyActionModifier)
             }
         }
+    }
     }
 }
 

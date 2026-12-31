@@ -46,8 +46,11 @@ import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.feature.channels.presentation.ChannelRowCard
 import com.ntv2.app.feature.channels.presentation.ChannelText
+import com.ntv2.app.feature.settings.presentation.DURATION_STEPS
+import com.ntv2.app.feature.settings.presentation.TvOptionRow
+import com.ntv2.app.feature.settings.presentation.durationLabel
 
-// Seletor de canal ativo.
+// Seletores do topo da Biblioteca: canal ativo e duração mínima.
 
 @Composable
 internal fun ChannelPickerOverlay(
@@ -56,6 +59,45 @@ internal fun ChannelPickerOverlay(
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    PickerPanel("Escolher canal", "Selecione o canal usado para listar os vídeos na biblioteca.", onDismiss) { firstFocus ->
+        // Foco inicial no canal ativo.
+        val focusIndex = channels.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
+        channels.forEachIndexed { index, ch ->
+            val selected = ch.id == activeId
+            ChannelRowCard(
+                title = ch.title,
+                avatarPath = ch.avatarPath,
+                selected = selected,
+                onClick = { onSelect(ch.id) },
+                modifier = if (index == focusIndex) Modifier.focusRequester(firstFocus) else Modifier
+            ) {
+                if (selected) {
+                    Icon(NbrIcons.CircleCheck, contentDescription = null, tint = BrandColors.Accent, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Duração mínima no formato do seletor de canal; o valor é o mesmo das Configurações. */
+@Composable
+internal fun DurationFilterOverlay(current: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
+    PickerPanel("Duração mínima", "Oculta vídeos mais curtos que o tempo escolhido.", onDismiss) { firstFocus ->
+        val active = DURATION_STEPS.firstOrNull { it >= current } ?: DURATION_STEPS.last()
+        DURATION_STEPS.forEach { step ->
+            TvOptionRow(
+                label = durationLabel(step),
+                selected = step == active,
+                modifier = if (step == active) Modifier.focusRequester(firstFocus) else Modifier,
+                onClick = { onSelect(step) }
+            )
+        }
+    }
+}
+
+/** Painel central com lista rolável e "Fechar". [rows] recebe o foco a pôr na linha escolhida. */
+@Composable
+private fun PickerPanel(title: String, subtitle: String, onDismiss: () -> Unit, rows: @Composable (FocusRequester) -> Unit) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
     // Voltar por gesto/botão do celular: fecha o seletor. Sem isto o Voltar ia para a raiz e abria
@@ -105,14 +147,13 @@ internal fun ChannelPickerOverlay(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Escolher canal", style = NbrType.SheetTitle, color = ChannelText)
+            Text(title, style = NbrType.SheetTitle, color = ChannelText)
             Text(
-                text = "Selecione o canal usado para listar os vídeos na biblioteca.",
+                text = subtitle,
                 style = NbrType.Body,
                 color = BrandColors.TextSecondary
             )
-            // Lista rolável (muitos canais não cabem na tela); foco inicial no canal ativo.
-            val focusIndex = channels.indexOfFirst { it.id == activeId }.coerceAtLeast(0)
+            // Lista rolável (muitas linhas não cabem na tela).
             FocusGlideScope(Modifier.weight(1f, fill = false)) {
                 Column(
                     modifier = Modifier
@@ -122,20 +163,7 @@ internal fun ChannelPickerOverlay(
                         .padding(4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    channels.forEachIndexed { index, ch ->
-                        val selected = ch.id == activeId
-                        ChannelRowCard(
-                            title = ch.title,
-                            avatarPath = ch.avatarPath,
-                            selected = selected,
-                            onClick = { onSelect(ch.id) },
-                            modifier = if (index == focusIndex) Modifier.focusRequester(firstFocus) else Modifier
-                        ) {
-                            if (selected) {
-                                Icon(NbrIcons.CircleCheck, contentDescription = null, tint = BrandColors.Accent, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                    }
+                    rows(firstFocus)
                 }
             }
             BrandButton(

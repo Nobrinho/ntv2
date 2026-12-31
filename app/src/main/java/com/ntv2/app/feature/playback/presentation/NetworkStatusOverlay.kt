@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -57,10 +59,14 @@ internal fun NetworkStatusOverlay(
     fileName: String?,
     fileId: Int,
     onDismiss: () -> Unit,
-    /** Filme dividido em partes: mostra a parte atual, o que há à frente e o mapa das partes. */
+    /** Vídeo dividido em partes: mostra a parte atual, o que há à frente e o mapa das partes. */
     parts: PartsSnapshot? = null,
     /** Formato real do vídeo e do áudio em uso (lido pelo ExoPlayer). */
-    tracks: MediaTracksInfo = MediaTracksInfo()
+    tracks: MediaTracksInfo = MediaTracksInfo(),
+    /** Episódio de série; null = filme. */
+    episode: com.ntv2.app.feature.media.domain.EpisodeInfo? = null,
+    /** Há um próximo episódio já localizado para o autoplay. */
+    nextReady: Boolean = false
 ) {
     BackHandler(enabled = true) { onDismiss() }
 
@@ -73,15 +79,8 @@ internal fun NetworkStatusOverlay(
         else -> "—"
     }
     val bufferAheadMs = (bufferedMs - positionMs()).coerceAtLeast(0L)
-    val percent = expectedBytes?.takeIf { it > 0L }?.let { (downloadedBytes.toDouble() / it * 100.0) }
-    val loadedText = buildString {
-        append(formatBytes(downloadedBytes))
-        if (expectedBytes != null && expectedBytes > 0L) {
-            append(" / ")
-            append(formatBytes(expectedBytes))
-            if (percent != null) append(" (${percent.toInt()}%)")
-        }
-    }
+    val loaded = parts?.downloadedBytes ?: downloadedBytes
+    val total = parts?.totalBytes ?: expectedBytes ?: 0L
 
     Box(
         modifier = Modifier
@@ -92,12 +91,15 @@ internal fun NetworkStatusOverlay(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.6f)
+                .padding(12.dp)
                 .widthIn(max = 340.dp)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(PlayerPanelBg)
                 .border(1.dp, BrandColors.BorderSubtle, RoundedCornerShape(20.dp))
                 .clickable(onClick = {})
+                // Celular deitado: com partes e próximo episódio o painel pode passar da altura da tela.
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             // Mesmo cartão dos avisos do player (protótipo 24): surface@95%, raio 20, padding 20.
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -117,41 +119,52 @@ internal fun NetworkStatusOverlay(
                 )
             }
 
-            // 0 B/s fora do carregamento = download parado de propósito (buffer basta), não falha.
-            val waiting = speedBytesPerSec <= 0L && playbackState != PlaybackState.Buffering && playbackState != PlaybackState.Preparing
-            InfoLine("Velocidade", if (waiting) "em espera" else formatSpeed(speedBytesPerSec))
-            if (parts != null) {
-                InfoLine("Partes", "${parts.currentPartNumber} de ${parts.partCount}")
-                InfoLine("Parte atual", "${formatBytes(parts.currentPartDownloaded)} / ${formatBytes(parts.currentPartSize)}")
-                InfoLine("À frente", if (parts.aheadBytes > 0L) formatBytes(parts.aheadBytes) else "—")
-                InfoLine("Filme todo", "${formatBytes(parts.downloadedBytes)} / ${formatBytes(parts.totalBytes)}")
-                PartsMap(parts)
-            } else {
-                InfoLine("Carregado", loadedText)
-                if (percent != null) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(BrandColors.BorderSubtle)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f))
-                                .fillMaxHeight()
-                                .background(BrandColors.Accent)
-                        )
-                    }
-                }
-            }
-            // Conexão numa linha só: bolinha + estado · reprodução · buffer.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(connectionColor))
                 Text(
-                    "  $connectionLabel · $stateLabel · buffer ${bufferAheadMs / 1000} s",
+                    "  $connectionLabel · $stateLabel",
                     color = BrandColors.TextSecondary,
                     style = NbrType.Caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            // 0 B/s fora do carregamento = download parado de propósito (buffer basta), não falha.
+            val waiting = speedBytesPerSec <= 0L && playbackState != PlaybackState.Buffering && playbackState != PlaybackState.Preparing
+            InfoLine("Velocidade", if (waiting) "em espera" else formatSpeed(speedBytesPerSec))
+            InfoLine("Buffer", "${bufferAheadMs / 1000} s")
+
+            if (episode != null) {
+                Text(
+                    "${episode.seriesTitle} · ${episode.shortLine}",
+                    color = BrandColors.TextPrimary,
+                    style = NbrType.Caption,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            InfoLine(if (episode != null) "Episódio inteiro" else "Filme inteiro", PartsTexts.loadedText(loaded, total))
+            if (parts != null) {
+                PartsMap(parts)
+                InfoLine(
+                    "Parte ${parts.currentPartNumber} de ${parts.partCount}",
+                    "${formatBytes(parts.currentPartDownloaded)} / ${formatBytes(parts.currentPartSize)}"
+                )
+                InfoLine("À frente", if (parts.aheadBytes > 0L) formatBytes(parts.aheadBytes) else "—")
+            } else if (total > 0L) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(BrandColors.BorderSubtle)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((loaded.toFloat() / total).coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(BrandColors.Accent)
+                    )
+                }
+            }
+            if (nextReady) InfoLine("Próximo episódio", "pronto")
 
             VideoInfoTexts.videoLine(tracks)?.let { InfoBlock("Vídeo", it) }
             VideoInfoTexts.audioLine(tracks)?.let { InfoBlock("Áudio", it) }
@@ -198,7 +211,7 @@ internal fun formatSpeed(bytesPerSec: Long): String = "${formatBytes(bytesPerSec
 
 
 /**
- * Mapa das partes do filme: uma célula por parte (agrupadas se forem muitas), com a atual em destaque.
+ * Mapa das partes do vídeo: uma célula por parte (agrupadas se forem muitas), com a atual em destaque.
  * Legenda curta embaixo para ninguém precisar adivinhar as cores.
  */
 @Composable
@@ -224,7 +237,7 @@ private fun PartsMap(parts: PartsSnapshot) {
             }
         }
         Text(
-            "branca = lendo · verde = baixada · apagada = já assistida",
+            "branca = lendo · azul = baixada · apagada = já assistida",
             color = BrandColors.TextMuted,
             style = NbrType.Caption.copy(fontSize = 10.sp),
             maxLines = 1,

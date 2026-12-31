@@ -56,7 +56,7 @@ class MediaLibraryViewModelTest {
         override val activeChannelId: Flow<Long> = MutableStateFlow(0L),
         override val trailerPreview: Flow<Boolean> = MutableStateFlow(true)
     ) : SettingsRepository {
-        override suspend fun updateMinDurationMinutes(value: Int) = Unit
+        override suspend fun updateMinDurationMinutes(value: Int) { (minDurationMinutes as MutableStateFlow).value = value }
         override suspend fun updateActiveChannelId(value: Long) = Unit
         override val showCovers: Flow<Boolean> = MutableStateFlow(true)
         override suspend fun updateShowCovers(value: Boolean) = Unit
@@ -100,7 +100,11 @@ class MediaLibraryViewModelTest {
         fileId = fileId
     )
 
-    private class FakeProgressStore(private val positions: Map<String, Long> = emptyMap()) : PlaybackProgressStore {
+    private class FakeProgressStore(
+        private val positions: Map<String, Long> = emptyMap(),
+        private val history: List<com.ntv2.app.core.player.progress.WatchedItem>? = null
+    ) : PlaybackProgressStore {
+        override fun observeHistory() = history?.let { MutableStateFlow(it) } ?: kotlinx.coroutines.flow.emptyFlow()
         override suspend fun resumePositionMs(mediaId: String, durationMs: Long): Long = 0L
         override suspend fun onProgress(mediaId: String, positionMs: Long, durationMs: Long) = Unit
         override suspend fun clear(mediaId: String) = Unit
@@ -115,13 +119,14 @@ class MediaLibraryViewModelTest {
         trailerPreviewSetting: Flow<Boolean> = MutableStateFlow(true),
         trailerPreviewRemote: () -> Boolean = { true },
         searchIndex: com.ntv2.app.feature.media.data.index.SearchIndexRepository? = null,
-        kidsMaxRating: Flow<Int?>? = null
+        kidsMaxRating: Flow<Int?>? = null,
+        minDuration: Flow<Int> = minDurationFlow
     ) = MediaLibraryViewModel(
         kidsMaxRating = kidsMaxRating,
         searchIndexRepository = searchIndex,
         mediaRepository = media,
         channelRepository = FakeChannelRepo(channelsFlow),
-        settingsRepository = FakeSettingsRepo(minDurationFlow, activeChannelFlow, trailerPreviewSetting),
+        settingsRepository = FakeSettingsRepo(minDuration, activeChannelFlow, trailerPreviewSetting),
         progressStore = progressStore,
         mediaDetailsCache = com.ntv2.app.feature.media.domain.MediaDetailsCache(),
         ioDispatcher = dispatcher,
@@ -278,6 +283,69 @@ class MediaLibraryViewModelTest {
         val state = vm.uiState.value
         assertEquals(1, state.sections.size)
         assertEquals(1, state.sections[0].items.size)
+    }
+
+    @Test
+    fun `filtro de tempo grava o ajuste, esconde os curtos e busca mais paginas`() = runTest(dispatcher) {
+        val media = FakeMediaRepo().apply {
+            listPages = { channelId, from ->
+                // 1ª página cheia de curtos; o filme só aparece na seguinte.
+                if (from == 0L) MediaPage((1..60).map { item("s$it", channelId, 60, 200 - it) }, nextCursor = 100L)
+                else MediaPage(listOf(item("filme", channelId, 5400, 50)), nextCursor = 0L)
+            }
+        }
+        val vm = buildViewModel(media)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.items.any { it.title == "ts1" })
+
+        vm.onAction(MediaLibraryAction.SetMinDuration(15))
+        advanceUntilIdle()
+
+        assertEquals(15, minDurationFlow.value)
+        assertEquals(listOf("tfilme"), vm.uiState.value.items.map { it.title })
+    }
+
+    @Test
+    fun `ajuste reemitido com o mesmo tempo nao busca paginas`() = runTest(dispatcher) {
+        val calls = mutableListOf<Long>()
+        val media = FakeMediaRepo().apply {
+            // Sempre 1 filme por página: 6 páginas não enchem a grade e o canal continua.
+            listPages = { id, from -> calls += from; MediaPage(listOf(item("${id}_$from", id, 5400, 1)), nextCursor = from + 1) }
+        }
+        val saved = kotlinx.coroutines.flow.MutableSharedFlow<Int>(replay = 1).apply { tryEmit(15) }
+        buildViewModel(media, minDuration = saved)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        val before = calls.size
+
+        saved.emit(15) // o DataStore reemite quando outro ajuste é gravado
+        advanceUntilIdle()
+        assertEquals(before, calls.size)
+
+        saved.emit(20)
+        advanceUntilIdle()
+        assertTrue(calls.size > before)
+    }
+
+    @Test
+    fun `so curtos nas primeiras paginas, buscar mais continua de onde parou`() = runTest(dispatcher) {
+        minDurationFlow.value = 15
+        val media = FakeMediaRepo().apply {
+            listPages = { id, from ->
+                if (from < 8L) MediaPage(listOf(item("${id}_$from", id, 60, 1)), nextCursor = from + 1)
+                else MediaPage(listOf(item("filme", id, 5400, 2)), nextCursor = 0L)
+            }
+        }
+        val vm = buildViewModel(media)
+        channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.items.isEmpty())
+        assertTrue(vm.diagnoseEmpty().hasMore)
+
+        vm.onAction(MediaLibraryAction.LoadMore)
+        advanceUntilIdle()
+        assertEquals(listOf("tfilme"), vm.uiState.value.items.map { it.title })
     }
 
     @Test
@@ -462,16 +530,30 @@ class MediaLibraryViewModelTest {
         val media = FakeMediaRepo().apply {
             listPages = { channelId, _ -> MediaPage(listOf(item("a", channelId, 600, 1)), nextCursor = 0L) }
         }
-        val vm = buildViewModel(media, searchIndex = index)
+        val watched = com.ntv2.app.core.player.progress.WatchedItem(
+            mediaId = "1_${20L shl 20}", channelId = 1L, channelTitle = "C1", title = "ep", posterPath = null, thumbnailPath = null,
+            durationMs = 1_000_000L, lastPositionMs = 500_000L, completed = false, genres = null, updatedAt = 1L
+        )
+        val vm = buildViewModel(media, FakeProgressStore(history = listOf(watched)), searchIndex = index)
         channelsFlow.value = listOf(ChannelSummary(1, "C1", null))
         advanceUntilIdle()
 
         val state = vm.uiState.value
+        // O histórico chega antes do índice: a trilha se reagrupa por série quando ele carrega.
+        val card = state.continueWatching.single()
+        assertEquals("s", card.title)
+        assertEquals("T1 · E1", card.episodeLabel)
+        assertEquals(watched.mediaId, card.mediaId)
+        assertEquals("series_7", card.continueKey)
         assertEquals(com.ntv2.app.feature.media.presentation.state.LibraryTab.ALL, state.libraryTab)
         assertEquals(3, state.homeGrid.size)
         assertEquals("series_7", state.homeGrid[1].mediaId)
         assertEquals("https://x/t.jpg", state.homeGrid[1].thumbPath)
         assertEquals(5400, state.homeGrid[0].durationSeconds)
+
+        // Tocar mantém o id do histórico: o player lê a posição salva por ele.
+        vm.onAction(MediaLibraryAction.OpenVideo(card))
+        assertEquals(watched.mediaId, vm.uiState.value.returnToDetailsMediaId)
     }
 
     @Test

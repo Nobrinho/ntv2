@@ -40,6 +40,7 @@ class SkipSegmentsTest {
         val one = listOf(SkipSegment(SkipSegment.Kind.INTRO, 0, 60_000))
         SkipTimes.put("c_1", one)
         assertEquals(one, SkipTimes["c_1"])
+        assertEquals(one, SkipTimes["c_${1L shl 20}"])   // o mesmo vídeo com o id do TDLib
         SkipTimes.put("c_1", emptyList())
         assertTrue(SkipTimes["c_1"].isEmpty())
     }

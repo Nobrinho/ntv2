@@ -86,6 +86,23 @@ class PlayerMobileDataHoldTest {
     private fun TestScope.switchTo(state: NetworkState) { network.value = state; runCurrent() }
 
     @Test
+    fun `numero do episodio aparece se o catalogo carregar com o video aberto`() = run { vm ->
+        assertNull(vm.uiState.value.episode)
+        val ep = com.ntv2.app.feature.media.domain.MediaItemSummary(
+            mediaId = "m", channelId = 1L, channelTitle = "c", title = "e", caption = null, fileName = null,
+            durationSeconds = 1, thumbnailPath = null, fileId = 0, seasonNumber = 1, episodeNumber = 3
+        )
+        com.ntv2.app.feature.media.domain.EpisodeInfos.register(
+            com.ntv2.app.feature.media.domain.SeriesSummary(
+                1, "Série", null, null, emptyList(), listOf(com.ntv2.app.feature.media.domain.SeasonSummary(1, listOf(ep)))
+            )
+        )
+        controller.snapshot.value = PlaybackSnapshot(currentPositionMs = 1_000L)
+        runCurrent()
+        assertEquals(3, vm.uiState.value.episode?.number)
+    }
+
+    @Test
     fun `volta do wifi continua sozinha do mesmo ponto`() = run { vm ->
         switchTo(mobile)
         assertEquals(ProceedReason.MobileData, vm.uiState.value.loadError?.proceed)

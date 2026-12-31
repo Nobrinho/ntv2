@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.FINISHED_FRACTION
+import com.ntv2.app.core.player.progress.PlaybackProgressPolicy.WATCHED_FRACTION
 import com.ntv2.app.core.ui.BrandButton
 import com.ntv2.app.core.ui.BrandButtonLabel
 import com.ntv2.app.core.ui.BrandButtonStyle
@@ -73,6 +74,10 @@ import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.glideActive
 import com.ntv2.app.core.ui.glideTarget
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTip
+import com.ntv2.app.core.ui.tour.TourTipHere
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.core.ui.trapFocus
 import androidx.compose.ui.graphics.graphicsLayer
@@ -133,7 +138,7 @@ internal fun SeriesDetailsOverlay(
         return if (i >= 0) ordered.drop(i + 1) else emptyList()
     }
     fun watchedIn(season: SeasonSummary?): Int =
-        season?.episodes?.count { (episodeProgress[it.mediaId] ?: 0f) >= SERIES_WATCHED_FRACTION } ?: 0
+        season?.episodes?.count { (episodeProgress[it.mediaId] ?: 0f) >= WATCHED_FRACTION } ?: 0
 
     // Episódio com os detalhes abertos (OK no card abre; Voltar fecha antes de sair da série).
     var expandedEpisode by remember(series.tmdbId) { mutableStateOf<String?>(null) }
@@ -169,6 +174,10 @@ internal fun SeriesDetailsOverlay(
         }
     }
 
+    TourTipHere(
+        TourTip.Series,
+        episodeReportSender != null && !trailerOpen && !seasonSheet && optionsFor == null && reportFor == null && expandedEpisode == null
+    )
     FocusGlideScope(Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
@@ -199,6 +208,8 @@ internal fun SeriesDetailsOverlay(
                     (episodeReportSender != null || (onRestartEpisode != null && (episodeProgress[ep.mediaId] ?: 0f) > 0f))
                         .also { if (it) optionsFor = ep }
                 },
+                hasEpisodeOptions = episodeReportSender != null,
+                optionsEpisodeId = (optionsFor ?: reportFor)?.mediaId,
                 onSelectSeason = onSelectSeason,
                 onOpenSeasonSheet = { seasonSheet = true },
                 onFilterClick = onFilterClick,
@@ -207,7 +218,12 @@ internal fun SeriesDetailsOverlay(
         } else {
             // ── Celular: coluna única rolável (16) ──
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val phoneList = androidx.compose.foundation.lazy.rememberLazyListState()
+            // Item 2 = 1º episódio, com uma folga em cima para o cabeçalho da lista continuar à vista.
+            val tipTop = with(androidx.compose.ui.platform.LocalDensity.current) { 220.dp.roundToPx() }
+            ScrollForEpisodeTip(phoneList, item = 2, offset = -tipTop)
             LazyColumn(
+                state = phoneList,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = navBottom + 24.dp)
             ) {
@@ -270,17 +286,19 @@ internal fun SeriesDetailsOverlay(
                         }
                     }
                 }
-                items(current?.episodes.orEmpty(), key = { it.mediaId }, contentType = { "episode" }) { ep ->
+                itemsIndexed(current?.episodes.orEmpty(), key = { _, ep -> ep.mediaId }, contentType = { _, _ -> "episode" }) { i, ep ->
                     SeriesEpisodeCard(
                         episode = ep,
                         progress = episodeProgress[ep.mediaId] ?: 0f,
                         showCovers = showCovers,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp)
+                            .tourTarget(TourTarget.Episode, i == 0),
                         onLongClick = { optionsFor = ep },
                         expanded = expandedEpisode == ep.mediaId,
                         animationsEnabled = animationsEnabled,
                         onPlay = { onPlayEpisode(ep, followingOf(ep)) },
                         onRestart = onRestartEpisode?.let { r -> { r(ep, followingOf(ep)) } },
+                        onReport = if (episodeReportSender != null) ({ reportFor = ep }) else null,
                         onClick = { expandedEpisode = if (expandedEpisode == ep.mediaId) null else ep.mediaId }
                     )
                 }
@@ -339,16 +357,16 @@ internal fun SeriesDetailsOverlay(
                 }
             )
         }
+        // Dentro do trapFocus da tela: fora dele o diálogo não conseguia receber o foco.
+        val rep = reportFor
+        if (rep != null && episodeReportSender != null) {
+            ReportMediaDialog(
+                title = rep.seriesEpisodeTitle(),
+                onReport = episodeReportSender(rep),
+                onDismiss = { reportFor = null }
+            )
+        }
     }
-    }
-
-    val rep = reportFor
-    if (rep != null && episodeReportSender != null) {
-        ReportMediaDialog(
-            title = rep.seriesEpisodeTitle(),
-            onReport = episodeReportSender(rep),
-            onDismiss = { reportFor = null }
-        )
     }
 }
 
@@ -509,15 +527,15 @@ internal fun resumeEpisode(
     val last = ordered.indexOfFirst { it.mediaId == lastWatchedId && p(it) > 0f }
         .takeIf { it >= 0 } ?: ordered.indexOfLast { p(it) > 0f }
     if (last < 0) return ordered.firstOrNull()
-    if (p(ordered[last]) < SERIES_WATCHED_FRACTION) return ordered[last]
+    if (p(ordered[last]) < FINISHED_FRACTION) return ordered[last]
     return ordered.getOrNull(last + 1)
-        ?: ordered.firstOrNull { p(it) < SERIES_WATCHED_FRACTION }
+        ?: ordered.firstOrNull { p(it) < FINISHED_FRACTION }
         ?: ordered[last]
 }
 
 /** "Assistir T1 · E3" ou, começado e não terminado, "Continuar T1 · E3" (sem números: só o verbo). */
 private fun playLabel(ep: MediaItemSummary, progress: Float): String {
-    val verb = if (progress > 0f && progress < SERIES_WATCHED_FRACTION) "Continuar" else "Assistir"
+    val verb = if (progress > 0f && progress < FINISHED_FRACTION) "Continuar" else "Assistir"
     val s = ep.seasonNumber
     val e = ep.episodeNumber
     return if (s != null && e != null) "$verb T$s · E$e" else verb

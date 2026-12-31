@@ -397,8 +397,11 @@ class PersonalizationSyncer(
         val duration = row.optLong("duration_ms", local?.durationMs ?: 0L)
         progressDao.upsert(PlaybackProgressEntity(pid, id, position, duration, remoteMs, deleted))
         if (!deleted) {
-            val completed = duration > 0L && position >= duration - PlaybackProgressPolicy.END_GUARD_MS
-            historyDao.applyRemotePosition(pid, id, position, duration, completed)
+            historyDao.applyRemotePosition(pid, id, position, duration, PlaybackProgressPolicy.isWatched(position, duration))
+        } else if (PlaybackProgressPolicy.isFinished(position, duration)) {
+            // Apagado perto do fim = terminou no outro aparelho. Se foi "remover do histórico", a linha
+            // do histórico também veio apagada e isto não a altera.
+            historyDao.applyRemotePosition(pid, id, duration, duration, true)
         }
         return true
     }

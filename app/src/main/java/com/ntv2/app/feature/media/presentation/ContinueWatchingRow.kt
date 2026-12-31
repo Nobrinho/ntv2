@@ -3,6 +3,7 @@ package com.ntv2.app.feature.media.presentation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -56,6 +62,8 @@ import com.ntv2.app.core.ui.glideActive
 import com.ntv2.app.core.ui.glideTarget
 import com.ntv2.app.feature.media.presentation.state.MediaCardUi
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 
 /** Título de seção do protótipo: 18 bold no celular, 32 px → 16 sp na TV. */
 @Composable
@@ -76,8 +84,8 @@ internal fun LibrarySectionTitle(text: String, useTvLayout: Boolean, modifier: M
 
 /**
  * Trilha horizontal "Continuar assistindo" exibida acima da grade da biblioteca. Cada card é o
- * frame/pôster do vídeo com barra de progresso e "faltam X"; selecionar abre os Detalhes (onde ficam
- * Continuar/Recomeçar), igual a um card da grade.
+ * frame/pôster do vídeo com barra de progresso e "faltam X"; selecionar toca direto, e segurar (OK ou
+ * toque longo) abre os Detalhes.
  * Medidas do protótipo: celular 240×135 dp, raio 12; TV 360×203 px → 180×101 dp, raio 10.
  */
 @Composable
@@ -87,15 +95,27 @@ internal fun ContinueWatchingRow(
     useTvLayout: Boolean,
     onCardClick: (MediaCardUi) -> Unit,
     modifier: Modifier = Modifier,
-    /** Requester do card (por mediaId): ao fechar os Detalhes o foco volta a ele, não à grade. */
+    /** Segurar OK / toque longo: Detalhes. */
+    onCardLongClick: (MediaCardUi) -> Unit,
+    /** Requester do card (por [MediaCardUi.continueKey]): ao voltar do player ou dos Detalhes o foco volta a ele. */
     focusRequesterFor: ((String) -> androidx.compose.ui.focus.FocusRequester)? = null,
-    /** Celular: botão de play no card, que continua direto (o card em si abre os Detalhes). */
-    onPlay: ((MediaCardUi) -> Unit)? = null
+    /** Card ([MediaCardUi.continueKey]) cujo vídeo está sendo localizado, e o que falhou. */
+    openingKey: String? = null,
+    /** Card a manter na tela: ao abrir, ele vai para o começo da trilha. */
+    scrollToKey: String? = null,
+    failedKey: String? = null,
+    failedText: String? = null
 ) {
     if (items.isEmpty()) return
     val cardWidth = if (useTvLayout) 180.dp else 240.dp
     val cardHeight = if (useTvLayout) 101.dp else 135.dp
     val listState = rememberLazyListState()
+    val scrollToIndex = if (scrollToKey == null) -1 else items.indexOfFirst { it.continueKey == scrollToKey }
+    androidx.compose.runtime.LaunchedEffect(scrollToKey, scrollToIndex) {
+        if (scrollToIndex >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.key == scrollToKey && it.offset >= 0 }) {
+            listState.scrollToItem(scrollToIndex)
+        }
+    }
     val carousel = !useTvLayout && com.ntv2.app.core.ui.motionEnabled()
     val shownAt = remember { android.os.SystemClock.uptimeMillis() }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 4.dp else PHONE_GRID_GAP)) {
@@ -111,16 +131,19 @@ internal fun ContinueWatchingRow(
             // Folga para o foco (escala + brilho) da TV não ser cortado.
             contentPadding = PaddingValues(horizontal = if (useTvLayout) FOCUS_BLEED else 0.dp, vertical = if (useTvLayout) 6.dp else 0.dp)
         ) {
-            itemsIndexed(items, key = { _, it -> it.mediaId }, contentType = { _, _ -> "continue" }) { index, media ->
+            itemsIndexed(items, key = { _, it -> it.continueKey }, contentType = { _, _ -> "continue" }) { index, media ->
                 ContinueCard(
                     media = media,
                     showCovers = showCovers,
                     width = cardWidth,
                     height = cardHeight,
                     useTvLayout = useTvLayout,
-                    focusRequester = focusRequesterFor?.invoke(media.mediaId),
-                    modifier = Modifier.carouselItem(listState, index, shownAt, carousel),
-                    onPlay = if (!useTvLayout && onPlay != null) ({ onPlay(media) }) else null,
+                    focusRequester = focusRequesterFor?.invoke(media.continueKey),
+                    modifier = Modifier.carouselItem(listState, index, shownAt, carousel)
+                        .tourTarget(TourTarget.ContinueCard, index == 0),
+                    opening = openingKey == media.continueKey,
+                    failure = if (failedKey == media.continueKey) failedText ?: "Não foi possível abrir" else null,
+                    onLongClick = { onCardLongClick(media) },
                     onClick = { onCardClick(media) }
                 )
             }
@@ -128,6 +151,26 @@ internal fun ContinueWatchingRow(
     }
 }
 
+/**
+ * OK do controle: toque curto = [onClick]; segurado = [onLongClick], só ao soltar (abrir a tela com a
+ * tecla ainda apertada fazia o botão focado nela receber o fim do clique e tocar).
+ */
+@Composable
+internal fun Modifier.okClickOrHold(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
+    val downAndHeld = remember { booleanArrayOf(false, false) }
+    return onPreviewKeyEvent { e ->
+        if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown) {
+            if (e.nativeKeyEvent.repeatCount == 0) { downAndHeld[0] = true; downAndHeld[1] = false } else downAndHeld[1] = true
+        } else if (e.type == KeyEventType.KeyUp && downAndHeld[0]) {
+            downAndHeld[0] = false
+            if (downAndHeld[1]) onLongClick() else onClick()
+        }
+        true
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueCard(
     media: MediaCardUi,
@@ -137,16 +180,14 @@ private fun ContinueCard(
     useTvLayout: Boolean,
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     modifier: Modifier = Modifier,
-    onPlay: (() -> Unit)? = null,
+    opening: Boolean = false,
+    failure: String? = null,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val gliding = glideActive()
     val shape = if (useTvLayout) RoundedCornerShape(10.dp) else BrandShapes.Md
-    // Card horizontal (16:9): capa oficial (thumb, já com o título) > banner + logo desenhado > frame do
-    // vídeo > pôster (retrato, só como último recurso).
-    val cover = media.thumbPath ?: media.backdropPath ?: media.thumbnailPath ?: media.posterPath
-    val drawLogo = media.thumbPath == null && media.backdropPath != null && media.logoPath != null
     Column(modifier = modifier.width(width), verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
         Box(
             modifier = Modifier
@@ -160,10 +201,13 @@ private fun ContinueCard(
                 )
                 .clip(shape)
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(onClick = onClick)
+                .okClickOrHold(onClick, onLongClick)
+                .combinedClickable(onClick = onClick, onLongClickLabel = "Ver detalhes", onLongClick = onLongClick)
                 .background(com.ntv2.app.core.ui.BrandColors.SurfaceAlt)
         ) {
-            if (showCovers && cover != null) {
+            WideCover(
+                showCovers, media.thumbPath, media.backdropPath, media.logoPath, media.thumbnailPath, media.posterPath
+            ) { cover ->
                 AsyncImage(
                     model = cover,
                     contentDescription = media.title,
@@ -171,28 +215,8 @@ private fun ContinueCard(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            // Degradê do protótipo: transparente até a metade, 70% preto embaixo (leitura da barra).
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xB3000000)))
-            )
-            // Banner sem título: logo do filme no canto inferior esquerdo (máx 50% × 30% do card).
-            if (showCovers && drawLogo) {
-                AsyncImage(
-                    model = media.logoPath,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = 10.dp)
-                        .fillMaxWidth(0.5f)
-                        .fillMaxHeight(0.3f)
-                )
-            }
-            // Botão de play ao focar.
-            if (focused) {
+            // Botão de play ao focar; localizando o vídeo no Telegram, vira carregando.
+            if (focused || opening) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -201,7 +225,10 @@ private fun ContinueCard(
                         .background(Color(0x80000000)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(NbrIcons.PlayFilled, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                    if (opening) androidx.compose.material3.CircularProgressIndicator(
+                        color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp)
+                    )
+                    else Icon(NbrIcons.PlayFilled, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
             // Barra de progresso: trilho branco 20% e progresso azul, colados no rodapé.
@@ -225,8 +252,8 @@ private fun ContinueCard(
                 Box(Modifier.matchParentSize().border(if (useTvLayout) 1.5.dp else 2.dp, BRAND_ACCENT, shape))
             }
             // Celular: play sempre visível no canto (acima da barra de progresso).
-            if (onPlay != null) {
-                CarouselPlayButton(onPlay, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp))
+            if (!useTvLayout) {
+                CarouselPlayButton(onClick, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 8.dp))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(if (useTvLayout) 6.dp else 8.dp)) {
@@ -237,15 +264,53 @@ private fun ContinueCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            remainingLabel(media)?.let {
+            (failure ?: continueSubtitle(media))?.let {
                 Text(
                     it,
-                    color = BRAND_ACCENT,
+                    color = if (failure != null) com.ntv2.app.core.ui.BrandColors.Error else BRAND_ACCENT,
                     style = if (useTvLayout) NbrType.Caption.copy(fontSize = 10.sp, lineHeight = 12.sp) else NbrType.Caption,
                     maxLines = 1
                 )
             }
         }
+    }
+}
+
+/**
+ * Capa 16:9 de um card: oficial ([thumb], já com o título) > [backdrop] + [logo] desenhado > [frame] do
+ * vídeo > [poster] (retrato, só como último recurso). [image] desenha a capa escolhida.
+ */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.WideCover(
+    showCovers: Boolean,
+    thumb: String?,
+    backdrop: String?,
+    logo: String?,
+    frame: String?,
+    poster: String?,
+    image: @Composable (String) -> Unit
+) {
+    val cover = (thumb ?: backdrop ?: frame ?: poster)?.takeIf { showCovers }
+    if (cover != null) image(com.ntv2.app.core.ui.tmdbAtWidth(cover, "w500"))
+    // Degradê do protótipo: transparente até a metade, 70% preto embaixo (leitura da barra).
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xB3000000)))
+    )
+    // Banner sem título: logo do filme no canto inferior esquerdo (máx 50% × 30% do card).
+    if (showCovers && thumb == null && backdrop != null && logo != null) {
+        AsyncImage(
+            model = com.ntv2.app.core.ui.tmdbAtWidth(logo, "w300"),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alignment = Alignment.BottomStart,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, bottom = 10.dp)
+                .fillMaxWidth(0.5f)
+                .fillMaxHeight(0.3f)
+        )
     }
 }
 
@@ -511,6 +576,10 @@ internal fun Modifier.carouselItem(
             translationY = (1f - appear.value) * rise
         }
 }
+
+/** "T1 · E3 · faltam 22min" (o que existir). */
+internal fun continueSubtitle(media: MediaCardUi): String? =
+    listOfNotNull(media.episodeLabel, remainingLabel(media)).joinToString(" · ").ifEmpty { null }
 
 /** "faltam X" a partir da fração assistida e da duração; null se não dá para estimar. */
 private fun remainingLabel(media: MediaCardUi): String? {

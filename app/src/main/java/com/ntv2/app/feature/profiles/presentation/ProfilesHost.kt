@@ -72,6 +72,8 @@ import com.ntv2.app.core.ui.BrandShapes
 import com.ntv2.app.core.ui.ConfirmDialog
 import com.ntv2.app.core.ui.NbrType
 import com.ntv2.app.core.ui.icons.NbrIcons
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 import com.ntv2.app.core.ui.initialKeyFocus
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.core.ui.trapFocus
@@ -825,18 +827,18 @@ private fun SwitcherPanel(
             }
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(BrandColors.BorderSubtle))
             if (profiles.size < ProfileRules.MAX_PROFILES) SwitcherAction(NbrIcons.Plus, "Adicionar perfil", onAdd)
-            SwitcherAction(NbrIcons.Pencil, "Gerenciar perfis", onManage)
-            if (onRequests != null) SwitcherAction(NbrIcons.MessageSquarePlus, "Pedidos", onRequests)
-            if (onNotifications != null) SwitcherAction(NbrIcons.Bell, "Avisos", onNotifications, dot = hasUnreadNotifications)
+            SwitcherAction(NbrIcons.Pencil, "Gerenciar perfis", onManage, Modifier.tourTarget(TourTarget.ManageProfiles))
+            if (onRequests != null) SwitcherAction(NbrIcons.MessageSquarePlus, "Pedidos", onRequests, Modifier.tourTarget(TourTarget.Requests))
+            if (onNotifications != null) SwitcherAction(NbrIcons.Bell, "Avisos", onNotifications, Modifier.tourTarget(TourTarget.Notifications), dot = hasUnreadNotifications)
         }
     }
 }
 
 @Composable
-private fun SwitcherAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, dot: Boolean = false) {
+private fun SwitcherAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, dot: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .clip(BrandShapes.Lg)

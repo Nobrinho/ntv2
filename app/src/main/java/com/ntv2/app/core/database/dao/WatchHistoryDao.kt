@@ -27,10 +27,10 @@ interface WatchHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchHistoryEntity)
 
-    /** Atualiza só a posição/estado a partir dos ticks do player (não ressuscita tombstones). */
+    /** Atualiza só a posição/estado a partir dos ticks do player (não ressuscita tombstones; `completed` só liga). */
     @Query(
         "UPDATE watch_history SET lastPositionMs = :positionMs, durationMs = :durationMs, " +
-            "completed = :completed, updatedAt = :updatedAt " +
+            "completed = (completed OR :completed), updatedAt = :updatedAt " +
             "WHERE profileId = :profileId AND mediaId = :mediaId AND deleted = 0"
     )
     suspend fun updateProgress(
@@ -67,7 +67,7 @@ interface WatchHistoryDao {
      */
     @Query(
         "UPDATE watch_history SET lastPositionMs = :positionMs, durationMs = :durationMs, " +
-            "completed = :completed WHERE profileId = :profileId AND mediaId = :mediaId AND deleted = 0"
+            "completed = (completed OR :completed) WHERE profileId = :profileId AND mediaId = :mediaId AND deleted = 0"
     )
     suspend fun applyRemotePosition(
         profileId: String,

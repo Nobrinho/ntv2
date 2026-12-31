@@ -40,8 +40,8 @@ object SkipTimes {
     private val map = java.util.concurrent.ConcurrentHashMap<String, List<SkipSegment>>()
 
     fun put(mediaId: String, segments: List<SkipSegment>) {
-        if (segments.isEmpty()) map.remove(mediaId) else map[mediaId] = segments
+        if (segments.isEmpty()) map.remove(mediaKey(mediaId)) else map[mediaKey(mediaId)] = segments
     }
 
-    operator fun get(mediaId: String): List<SkipSegment> = map[mediaId].orEmpty()
+    operator fun get(mediaId: String): List<SkipSegment> = map[mediaKey(mediaId)].orEmpty()
 }

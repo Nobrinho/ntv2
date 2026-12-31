@@ -268,6 +268,32 @@ class PersonalizationSyncerTest {
     }
 
     @Test
+    fun `terminado num aparelho fica concluido no outro, e remover do historico nao conclui`() = runTest {
+        val server = FakeServer()
+        val tokens = MemoryTokens()
+        val phone = Device(server, tokens)
+        val tv = Device(server, tokens)
+        for (id in listOf("-100_9", "-100_8")) {
+            phone.store.recordOpened(meta(id))
+            phone.clock += 1_000
+            phone.store.onProgress(id, positionMs = 6_600_000L, durationMs = 7_200_000L)
+        }
+        phone.syncer.sync()
+        tv.syncer.sync()
+
+        phone.clock += 1_000
+        phone.store.onProgress("-100_9", positionMs = 7_199_000L, durationMs = 7_200_000L)
+        phone.store.removeFromHistory("-100_8")
+        phone.syncer.sync()
+        tv.syncer.sync()
+
+        val item = tv.store.history().single()
+        assertEquals("-100_9", item.mediaId)
+        assertTrue(item.completed)
+        assertEquals(1f, tv.store.watchedFractions(listOf("-100_9"))["-100_9"])
+    }
+
+    @Test
     fun `limpar historico propaga tombstones`() = runTest {
         val server = FakeServer()
         val tokens = MemoryTokens()

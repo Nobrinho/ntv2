@@ -18,7 +18,9 @@ sealed interface MediaLibraryAction {
      *  [following] = episódios seguintes da série, em ordem, para o autoplay encadear até o fim. */
     data class OpenEpisode(
         val summary: MediaItemSummary,
-        val following: List<MediaItemSummary> = emptyList()
+        val following: List<MediaItemSummary> = emptyList(),
+        /** Do início: apaga o progresso salvo antes de abrir o player. */
+        val restart: Boolean = false
     ) : MediaLibraryAction
     /** Toca do início: apaga o progresso salvo antes de abrir o player. */
     data class RestartVideo(val media: MediaCardUi) : MediaLibraryAction
@@ -27,6 +29,8 @@ sealed interface MediaLibraryAction {
     /** Subiu perto do início com o topo descartado: busca a página de mensagens mais novas. */
     data object LoadPrevious : MediaLibraryAction
     data class SelectActiveChannel(val channelId: Long) : MediaLibraryAction
+    /** Filtro de tempo do topo: grava o mesmo ajuste das Configurações. */
+    data class SetMinDuration(val minutes: Int) : MediaLibraryAction
     /** Alterna entre a grade de Filmes e a de Séries (canal ativo). */
     data class SelectTab(val tab: com.ntv2.app.feature.media.presentation.state.LibraryTab) : MediaLibraryAction
     /** Abriu uma série (grade): carrega o progresso salvo dos episódios para o overlay. */
@@ -49,6 +53,14 @@ sealed interface MediaLibraryAction {
      */
     data class ReportMedia(
         val media: MediaCardUi,
+        val reason: com.ntv2.app.feature.media.presentation.MediaReportReason,
+        val note: String? = null,
+        val onResult: (com.ntv2.app.feature.media.data.report.ReportOutcome) -> Unit = {}
+    ) : MediaLibraryAction
+    /** Como [ReportMedia], para um episódio; [title] identifica série e número. */
+    data class ReportEpisode(
+        val episode: MediaItemSummary,
+        val title: String,
         val reason: com.ntv2.app.feature.media.presentation.MediaReportReason,
         val note: String? = null,
         val onResult: (com.ntv2.app.feature.media.data.report.ReportOutcome) -> Unit = {}

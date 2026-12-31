@@ -40,6 +40,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.ntv2.app.core.ui.LocalFocusRestoreSignal
+import com.ntv2.app.core.ui.tour.TourTip
+import com.ntv2.app.core.ui.tour.TourTipHere
+import com.ntv2.app.core.ui.tour.TourTarget
+import com.ntv2.app.core.ui.tour.tourTarget
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -74,6 +78,7 @@ import com.ntv2.app.core.ui.MainTab
 import com.ntv2.app.core.ui.NavRail
 import com.ntv2.app.core.ui.rememberAdaptiveLayoutInfo
 import com.ntv2.app.feature.media.presentation.state.MediaCardUi
+import com.ntv2.app.feature.media.presentation.state.fromOwnChannel
 import com.ntv2.app.feature.media.presentation.state.MediaLibraryEmptyState
 import com.ntv2.app.feature.media.presentation.viewmodel.MediaLibraryAction
 import com.ntv2.app.feature.media.presentation.viewmodel.MediaLibraryViewModel
@@ -82,8 +87,6 @@ import com.ntv2.app.feature.media.presentation.viewmodel.MediaLibraryViewModel
 @Composable
 fun MediaLibraryScreen(
     viewModel: MediaLibraryViewModel,
-    openChannelPickerRequest: Int,
-    onChannelPickerConsumed: () -> Unit = {},
     openSearchRequest: Int = 0,
     onSearchRequestConsumed: () -> Unit = {},
     refreshRequest: Int = 0,
@@ -119,6 +122,7 @@ fun MediaLibraryScreen(
     // Teclado de busca próprio (D-pad) e picker de canal ativo — overlays na tela.
     var searching by remember { mutableStateOf(false) }
     var channelPicker by remember { mutableStateOf(false) }
+    var durationPicker by remember { mutableStateOf(false) }
     // Minha lista + Histórico (TV, pelo rail) e "Meu" (celular, aba com segmented): overlays sobre a
     // biblioteca. Saveable: ao abrir os Detalhes pela Minha lista (e ir ao player), fechar os
     // Detalhes volta para a Minha lista, na aba e no card de onde se saiu.
@@ -140,7 +144,8 @@ fun MediaLibraryScreen(
         else (state.series + state.searchSeries).firstOrNull { it.tmdbId == openSeriesTmdbId }
     }
     // Origem do overlay de série: true = veio da busca (ao fechar, reabre a busca); false = grade.
-    var seriesFromSearch by remember { mutableStateOf(false) }
+    // Saveable: sobrevive à ida ao player, senão a série aberta pela busca fechava na grade.
+    var seriesFromSearch by rememberSaveable { mutableStateOf(false) }
     // Último card de série focado (para devolver o foco ao voltar do overlay na TV).
     var lastFocusedSeriesId by remember { mutableStateOf<String?>(null) }
     // TV: resultado da busca que abriu os Detalhes. Ao fechar os Detalhes, a busca reabre com a
@@ -170,6 +175,7 @@ fun MediaLibraryScreen(
     // Foco estava no rail (e não num card)? Usado ao cancelar o "Fechar o aplicativo?".
     val focusInRail = remember { booleanArrayOf(false) }
     val headerChannelFocus = remember { FocusRequester() }
+    val headerDurationFocus = remember { FocusRequester() }
     val railSettingsFocus = remember { FocusRequester() }
     // Saiu pelo botão "Config" do rail: ao voltar, o foco retorna a ele (e não ao último card).
     var returnToSettingsButton by rememberSaveable { mutableStateOf(false) }
@@ -183,6 +189,11 @@ fun MediaLibraryScreen(
     // Assistir pelo destaque: o player volta pelos Detalhes, e a Biblioteca sai da composição nesse meio
     // tempo (o detailsReturnTrack se perde). Ao fechar os Detalhes, o foco volta ao destaque.
     var heroReturn by rememberSaveable { mutableStateOf(false) }
+    // "Continuar assistindo" toca direto: card (continueKey) aberto, para o player voltar a ele, sem Detalhes.
+    var continueOpening by rememberSaveable { mutableStateOf<String?>(null) }
+    var continueFailed by remember { mutableStateOf<String?>(null) }
+    // Preenchido só quando esta tela voltou do player; até o foco voltar ao card, a grade não o disputa.
+    var continueReturn by remember { mutableStateOf(continueOpening) }
     var heroShown by remember { mutableStateOf(false) }
     // Alguma tecla já foi apertada nesta tela: o foco automático no destaque não disputa com o usuário.
     val userKeyPressed = remember { booleanArrayOf(false) }
@@ -190,6 +201,10 @@ fun MediaLibraryScreen(
     // Canal com índice: uma grade só (a do índice) nas 3 abas, filtrada por filme/série, sem paginação.
     // A duração mínima vale como na grade paginada (card sem duração conhecida fica). Canal sem índice
     // segue com a lista paginada do Telegram. O foco usa sempre a grade exibida.
+    // Trilha da Biblioteca: só o que é do catálogo próprio (o Histórico e a aba Meu mostram tudo).
+    val continueRow = remember(state.continueWatching, state.ownChannel) {
+        if (state.ownChannel) state.continueWatching.filter { it.fromOwnChannel } else emptyList()
+    }
     val unified = state.catalogChannel && state.homeGrid.isNotEmpty()
     val homeItems = remember(state.homeGrid, state.minDurationMinutes) {
         val min = state.minDurationMinutes * 60
@@ -268,7 +283,8 @@ fun MediaLibraryScreen(
         }
     }
 
-    fun focusTrackCard(trackKey: String, mediaId: String) {
+    // [holdFrames] > 0: insiste no foco por esses quadros (a tela do player, ainda saindo, o tomava de volta).
+    fun focusTrackCard(trackKey: String, mediaId: String, holdFrames: Int = 0, onDone: () -> Unit = {}) {
         scope.launch {
             // Trilha fora da tela: rola até o bloco dela (o requester do card só existe composto).
             val block = headerBlockIndex(trackKey)
@@ -276,13 +292,30 @@ fun MediaLibraryScreen(
                 runCatching { gridState.scrollToItem(block) }
             }
             var ok = false
-            repeat(6) {
-                if (ok) return@repeat
+            repeat(maxOf(12, holdFrames)) { i ->
+                if ((ok && i >= holdFrames) || userKeyPressed[0] && holdFrames > 0) return@repeat
                 withFrameNanos { }
                 ok = trackFocusRequesters[trackKey]?.let { r -> runCatching { r.requestFocus() }.isSuccess } ?: false
             }
             if (!ok) focusCard(mediaId)
+            onDone()
         }
+    }
+
+    // Voltou do player aberto pelo "Continuar assistindo": foco no mesmo card.
+    LaunchedEffect(Unit) {
+        val key = continueReturn ?: return@LaunchedEffect
+        continueOpening = null
+        // O id do vídeo levaria o foco ao mesmo filme na grade, lá embaixo.
+        viewModel.onAction(MediaLibraryAction.VideoFocused("cw_$key"))
+        viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
+        focusTrackCard("cw_$key", key, holdFrames = 60) { continueReturn = null }
+    }
+    // Desistiu enquanto o vídeo era localizado: não deixa o player abrir depois.
+    fun cancelContinueOpening() {
+        continueOpening = null
+        viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
+        viewModel.onAction(MediaLibraryAction.DetailsClosed(state.lastFocusedMediaId.orEmpty()))
     }
 
     // Detalhes na tela (abriu, trocou de título ou voltou do player): relê o progresso salvo, para o
@@ -340,31 +373,26 @@ fun MediaLibraryScreen(
     // Cancelou o "Fechar o aplicativo?": volta ao card (ou ao rail) onde o foco estava.
     // Entrada na tela (TV): o foco começa no destaque, uma vez por sessão da tela.
     LaunchedEffect(heroShown) {
-        if (!heroShown || heroAutoFocused || userKeyPressed[0]) return@LaunchedEffect
+        if (!heroShown || heroAutoFocused || userKeyPressed[0] || continueReturn != null) return@LaunchedEffect
         heroAutoFocused = true
         // O destaque entra quando o índice carrega, depois do foco de entrada (rail).
         focusHero(holdFrames = 60)
     }
     // Abrir o vídeo pelo destaque falhou (sem player, sem Detalhes): esquece a volta ao destaque.
-    LaunchedEffect(state.openVideoFailed) { if (state.openVideoFailed) heroReturn = false }
+    LaunchedEffect(state.openVideoFailed) {
+        if (state.openVideoFailed) heroReturn = false
+        // Falhou pelo "Continuar assistindo": o aviso aparece no próprio card.
+        continueFailed = if (state.openVideoFailed) continueOpening else null
+        if (state.openVideoFailed) continueOpening = null
+    }
 
     LaunchedEffect(restoreSignal) {
-        if (restoreSignal == 0 || searching || detailsMedia != null || channelPicker) return@LaunchedEffect
+        if (restoreSignal == 0 || searching || detailsMedia != null || channelPicker || durationPicker) return@LaunchedEffect
         if (focusInRail[0]) {
             withFrameNanos { }
             runCatching { initialActionsFocus.requestFocus() }
         } else {
             focusCard(lastFocusedCard[0])
-        }
-    }
-
-    // Só abre o modal de canais por um PEDIDO novo (botão). Antes, ao voltar de outra tela a
-    // recomposição via este efeito com o contador ainda > 0 reabria o modal sozinho. Agora o
-    // pedido é consumido (zerado) assim que atendido.
-    LaunchedEffect(openChannelPickerRequest) {
-        if (openChannelPickerRequest > 0) {
-            channelPicker = true
-            onChannelPickerConsumed()
         }
     }
 
@@ -451,8 +479,8 @@ fun MediaLibraryScreen(
         // Voltando do player os Detalhes reabrem (e focam o Assistir): não disputa o foco.
         // Overlay aberto (Minha lista, histórico, canais, busca, série): o foco não vai para a grade
         // escondida, onde o D-pad passava a agir num card invisível.
-        if (returnToSettingsButton || detailsMedia != null || state.returnToDetailsMediaId != null ||
-            showHistory || showMyStuff || channelPicker || searching || openSeriesTmdbId >= 0L
+        if (returnToSettingsButton || continueReturn != null || detailsMedia != null || state.returnToDetailsMediaId != null ||
+            showHistory || showMyStuff || channelPicker || durationPicker || searching || openSeriesTmdbId >= 0L
         ) {
             return@LaunchedEffect
         }
@@ -472,6 +500,11 @@ fun MediaLibraryScreen(
     LaunchedEffect(state.returnToDetailsMediaId) {
         val mediaId = state.returnToDetailsMediaId ?: return@LaunchedEffect
         if (detailsMedia != null) return@LaunchedEffect
+        // Tocado direto pelo "Continuar assistindo": o player volta ao card, não aos Detalhes.
+        if (continueOpening != null || continueReturn != null) {
+            viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
+            return@LaunchedEffect
+        }
         // Episódio: a série continua aberta por baixo — não abrir detalhes de filme por cima.
         if (seriesDetails != null) {
             viewModel.onAction(MediaLibraryAction.ConsumeReturnToDetails)
@@ -480,7 +513,12 @@ fun MediaLibraryScreen(
         val media = state.returnToDetailsMedia?.takeIf { it.mediaId == mediaId }
             ?: gridItems.firstOrNull { it.mediaId == mediaId }
             ?: return@LaunchedEffect
-        detailsMedia = media
+        // Episódio tocado fora da tela da série (histórico, Meu): volta para a série dele.
+        val seriesId = viewModel.seriesIdOf(mediaId)
+        if (seriesId != null) {
+            seriesFromSearch = false
+            openSeriesTmdbId = seriesId
+        } else detailsMedia = media
     }
 
     // Após "Carregar mais": leva a fronteira (1º item novo, achado por identidade) à vista e foca.
@@ -515,6 +553,9 @@ fun MediaLibraryScreen(
     // Overlay opaco por cima (Detalhes, série, busca, histórico): a biblioteca continua composta (estado,
     // foco de volta), mas não é desenhada — no Fire TV a GPU desenhava as duas telas inteiras a cada quadro.
     val libraryCovered = detailsMedia != null || searching || seriesDetails != null || showHistory || showMyStuff
+    LaunchedEffect(libraryCovered) {
+        if (libraryCovered && continueOpening != null && state.isOpeningVideo) cancelContinueOpening()
+    }
     // TV: Voltar com o foco abaixo do destaque rola ao topo e foca o destaque; já nele, segue o Voltar
     // de sempre ("Fechar o aplicativo?").
     androidx.activity.compose.BackHandler(enabled = heroShown && !heroFocused && !libraryCovered && !channelPicker) {
@@ -524,6 +565,8 @@ fun MediaLibraryScreen(
             runCatching { heroFocus.requestFocus() }
         }
     }
+    // Depois do Voltar do destaque: com os dois ativos vence o último, e cancelar a abertura vem antes.
+    androidx.activity.compose.BackHandler(enabled = continueOpening != null && state.isOpeningVideo) { cancelContinueOpening() }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Regras de tela separadas: useTvLayout = medidas/visual; navRail = menu lateral e D-pad (só TV);
         // overscan = margem de 5% (só TV). Tablet deitado: visual de TV, barra inferior e toque.
@@ -607,6 +650,9 @@ fun MediaLibraryScreen(
                     onChannelClick = { pickerFromHeader = true; channelPicker = true },
                     modifier = Modifier.padding(start = if (useTvLayout) 10.dp else 0.dp),
                     compact = !useTvLayout,
+                    minDurationMinutes = state.minDurationMinutes.takeUnless { state.ownChannel },
+                    durationFocus = headerDurationFocus,
+                    onDurationClick = { durationPicker = true },
                     filters = {
                         if (state.series.isNotEmpty()) LibraryTabSelector(
                             selected = state.libraryTab,
@@ -631,9 +677,23 @@ fun MediaLibraryScreen(
                 }
                 // Abrir pelas trilhas do topo: ao fechar os Detalhes o foco volta ao card da trilha
                 // (antes ia ao mesmo filme na grade, às vezes muitas linhas abaixo).
-                val openFromContinue: (MediaCardUi) -> Unit = { media ->
-                    detailsReturnTrack = "cw_${media.mediaId}"
-                    openDetails(media)
+                val detailsFromContinue: (MediaCardUi) -> Unit = { media ->
+                    val trackKey = "cw_${media.continueKey}"
+                    if (media.seriesTmdbId != null) {
+                        seriesFromSearch = false
+                        lastFocusedSeriesId = media.continueKey
+                        seriesReturnTrack = trackKey
+                        openSeriesTmdbId = media.seriesTmdbId
+                    } else {
+                        detailsReturnTrack = trackKey
+                        openDetails(media)
+                    }
+                }
+                val playFromContinue: (MediaCardUi) -> Unit = { media ->
+                    viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)
+                    continueFailed = null
+                    continueOpening = media.continueKey
+                    viewModel.onAction(MediaLibraryAction.OpenVideo(media))
                 }
                 // Recomendação: card de série (mediaId "series_<tmdb>") abre o overlay da série;
                 // os demais abrem os detalhes de filme normalmente.
@@ -663,7 +723,7 @@ fun MediaLibraryScreen(
                     val mediaId = if (ntvId.startsWith("s_")) "series_$id".takeIf { state.series.any { it.tmdbId == id } }
                         else viewModel.movieMediaId(id)
                     val card = mediaId?.let { m -> state.homeGrid.firstOrNull { it.mediaId == m } } ?: return@LaunchedEffect
-                    searching = false; channelPicker = false; showHistory = false; showMyStuff = false
+                    searching = false; channelPicker = false; durationPicker = false; showHistory = false; showMyStuff = false
                     detailsMedia = null; openSeriesTmdbId = -1L
                     openFromTrack(null, card)
                 }
@@ -698,11 +758,9 @@ fun MediaLibraryScreen(
                 SideEffect { if (heroIds.isEmpty() && hero.isNotEmpty()) heroIds = hero.map { it.mediaId } }
                 val heroOnTv = navRail && hero.isNotEmpty()
                 SideEffect { heroShown = heroOnTv }
-                val hasTracks = hero.isNotEmpty() || state.continueWatching.isNotEmpty() || state.recommendations.isNotEmpty() || homeRows.isNotEmpty()
-                // Cabeçalho "Todos os títulos" do protótipo sobre a grade (só quando há trilhas acima;
-                // sozinha a grade dispensa o rótulo e mantém o comportamento de foco de antes).
+                // Canal de terceiros: só "Todos os títulos" e a grade; as trilhas são do catálogo próprio.
                 // Um bloco por trilha (item próprio da grade), em vez de um cabeçalho único.
-                val headerBlocks: List<GridBlock> = if (!hasTracks) emptyList() else buildList {
+                val headerBlocks: List<GridBlock> = buildList {
                             if (hero.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}hero", "hero") {
                                 val heroPlay: (MediaCardUi) -> Unit = { m -> if (m.isSeries) openFromTrack("hero", m) else { heroReturn = true; playFromTrack(m) } }
                                 if (useTvLayout) HomeHeroTv(
@@ -722,19 +780,23 @@ fun MediaLibraryScreen(
                                     onDetails = { m -> openFromTrack("hero", m) }
                                 )
                             })
-                            if (state.continueWatching.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}cw", "row16x9") {
+                            if (continueRow.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}cw", "row16x9") {
                                 ContinueWatchingRow(
-                                    items = state.continueWatching,
+                                    items = continueRow,
                                     showCovers = state.showCovers,
                                     useTvLayout = useTvLayout,
-                                    onCardClick = openFromContinue,
+                                    onCardClick = playFromContinue,
+                                    onCardLongClick = detailsFromContinue,
                                     focusRequesterFor = { id -> trackFocusRequesters.getOrPut("cw_$id") { FocusRequester() } },
-                                    onPlay = playFromTrack
+                                    scrollToKey = continueReturn ?: continueOpening ?: continueFailed,
+                                    openingKey = continueOpening.takeIf { state.isOpeningVideo },
+                                    failedKey = continueFailed,
+                                    failedText = state.openVideoFailureText
                                 )
                             })
-                            // "Recomendados" sai quando há destaque (as recomendações viram o destaque); em canal
-                            // sem índice (sem destaque) a tela continua como antes.
-                            if (hero.isEmpty() && state.recommendations.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}rec", "rowPoster") {
+                            // "Recomendados" sai quando há destaque (as recomendações viram o destaque); no
+                            // canal de backup (sem índice, sem destaque) ele continua.
+                            if (state.ownChannel && hero.isEmpty() && state.recommendations.isNotEmpty()) add(GridBlock("${GRID_BLOCK_PREFIX}rec", "rowPoster") {
                                 PosterTrackRow(
                                     label = "Recomendados para você",
                                     items = state.recommendations,
@@ -811,12 +873,14 @@ fun MediaLibraryScreen(
                             MediaLibraryEmptyState.NothingForKids -> "Nada liberado para este perfil"
                             null -> ""
                         }
+                        val d = remember(
+                            state.emptyState, state.activeChannelId, state.minDurationMinutes, state.series.size, state.loadMoreNonce
+                        ) { viewModel.diagnoseEmpty() }
+                        // Só curtos/episódios até aqui e o canal continua: segue de onde parou (o "Tentar novamente" recomeça).
+                        val canSearchMore = state.emptyState == MediaLibraryEmptyState.NoVideosFound && d.loaded > 0 && d.hasMore
                         val lines = when (state.emptyState) {
                             MediaLibraryEmptyState.NoChannelsSelected -> listOf("Escolha ao menos um canal em Configurações.")
                             MediaLibraryEmptyState.NoVideosFound -> {
-                                val d = remember(state.emptyState, state.activeChannelId, state.minDurationMinutes, state.series.size) {
-                                    viewModel.diagnoseEmpty()
-                                }
                                 buildList {
                                     if (d.loaded == 0) {
                                         add("O canal \"${d.channelName}\" não devolveu nenhuma mídia (histórico vazio, sem acesso ou ainda sincronizando).")
@@ -824,7 +888,7 @@ fun MediaLibraryScreen(
                                     } else {
                                         add("O canal \"${d.channelName}\" devolveu ${d.loaded} ${if (d.loaded == 1) "item" else "itens"}, mas nenhum aparece em Filmes:")
                                         if (d.hiddenByDuration > 0) {
-                                            add("• ${d.hiddenByDuration} escondido(s) pelo filtro de duração mínima (${d.minDurationMinutes} min) — ajuste em Configurações.")
+                                            add("• ${d.hiddenByDuration} escondido(s) pelo filtro de duração mínima (${d.minDurationMinutes} min) — ajuste ${if (state.ownChannel) "em Configurações" else "no filtro de tempo, ao lado do canal"}.")
                                         }
                                         if (d.episodes > 0) {
                                             // Sem o índice não há aba Séries: mandar para lá deixava a pessoa sem saída.
@@ -844,8 +908,10 @@ fun MediaLibraryScreen(
                         LibraryStatusPanel(
                             title = title,
                             lines = lines,
-                            primaryLabel = "Tentar novamente",
-                            onPrimary = { viewModel.onAction(MediaLibraryAction.Refresh) },
+                            primaryLabel = if (!canSearchMore) "Tentar novamente" else if (state.isLoadingMore) "Buscando…" else "Buscar mais",
+                            onPrimary = {
+                                viewModel.onAction(if (canSearchMore) MediaLibraryAction.LoadMore else MediaLibraryAction.Refresh)
+                            },
                             primaryFocus = statusFocus,
                             onLeft = if (navRail) ({ runCatching { initialActionsFocus.requestFocus() } }) else null
                         )
@@ -876,6 +942,11 @@ fun MediaLibraryScreen(
                                 // Paginação pelo foco (como na busca): perto do fim já pede a próxima página.
                                 val items = state.items
                                 val focusedIndex = if (unified) -1 else items.indexOfFirst { it.mediaId == id }
+                                // Só o título acima da grade: a 1ª linha (até 6 colunas) rola ao topo, senão ele ficava cortado.
+                                if (navRail && !state.ownChannel && !state.hasPrevious && focusedIndex in 0 until 6) scope.launch {
+                                    withFrameNanos { }
+                                    gridState.scrollToItem(0)
+                                }
                                 if (state.hasMore && !state.isLoadingMore &&
                                     focusedIndex >= items.size - AUTO_LOAD_THRESHOLD
                                 ) {
@@ -963,7 +1034,7 @@ fun MediaLibraryScreen(
                     PullToRefreshBox(
                         isRefreshing = state.isRefreshing,
                         onRefresh = { viewModel.onAction(MediaLibraryAction.Refresh) },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth().tourTarget(TourTarget.Refresh),
                         state = pullState,
                         indicator = {
                             if (!state.isRefreshing && !hideIndicator) {
@@ -988,8 +1059,11 @@ fun MediaLibraryScreen(
                 onCardClick = { media ->
                     showMyStuff = false
                     viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)
-                    viewModel.onAction(MediaLibraryAction.DetailsOpened(media))
-                    scope.launch {
+                    if (media.seriesTmdbId != null) {
+                        seriesFromSearch = false
+                        openSeriesTmdbId = media.seriesTmdbId
+                    } else scope.launch {
+                        viewModel.onAction(MediaLibraryAction.DetailsOpened(media))
                         viewModel.ensureDetails(media)
                         detailsMedia = media
                     }
@@ -1011,7 +1085,6 @@ fun MediaLibraryScreen(
             MainBottomNav(
                 selected = if (showMyStuff) MainTab.MyStuff else MainTab.Library,
                 onLibrary = { showMyStuff = false },
-                onChannels = { channelPicker = true },
                 onSettings = onOpenSettings,
                 onSearch = { searching = true },
                 onMyStuff = { showMyStuff = true },
@@ -1019,6 +1092,7 @@ fun MediaLibraryScreen(
             )
         }
 
+        TourTipHere(TourTip.ContinueWatching, continueRow.isNotEmpty() && !libraryCovered && !channelPicker)
         detailsMedia?.let { opened ->
             // Progresso pode ter mudado depois que os Detalhes abriram (ex.: voltou do player).
             val media = state.progressOverrides[opened.mediaId]
@@ -1121,6 +1195,23 @@ fun MediaLibraryScreen(
             )
         }
 
+        if (durationPicker) {
+            val close = {
+                durationPicker = false
+                scope.launch {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    runCatching { headerDurationFocus.requestFocus() }
+                }
+                Unit
+            }
+            DurationFilterOverlay(
+                current = state.minDurationMinutes,
+                onSelect = { viewModel.onAction(MediaLibraryAction.SetMinDuration(it)); close() },
+                onDismiss = close
+            )
+        }
+
         if (channelPicker) {
             ChannelPickerOverlay(
                 channels = state.enabledChannels,
@@ -1154,6 +1245,13 @@ fun MediaLibraryScreen(
             )
         }
 
+        // Mesmo id da célula na grade da busca: ao fechar a série, o foco volta a ela.
+        val openSeriesFromSearch: (com.ntv2.app.feature.media.domain.SeriesSummary) -> Unit = { s ->
+            seriesFromSearch = true
+            searchReturnMediaId = "series_${s.tmdbId}"
+            openSeriesTmdbId = s.tmdbId
+            searching = false
+        }
         if (searching) IsolatedStateScope {
             @Suppress("NAME_SHADOWING") val state = fullState.value
             val searchInProgress = state.isSearchPending || state.isSearchLoading
@@ -1184,7 +1282,7 @@ fun MediaLibraryScreen(
                         searching = false
                     },
                     series = if (searchHidden) emptyList() else state.searchSeries,
-                    onSeriesSelect = { s -> seriesFromSearch = true; openSeriesTmdbId = s.tmdbId; searching = false },
+                    onSeriesSelect = openSeriesFromSearch,
                     textEnabled = state.searchFilters.actor == null,
                     actorCount = state.searchActorCount,
                     filters = state.searchFilters,
@@ -1245,7 +1343,7 @@ fun MediaLibraryScreen(
                         searching = false
                     },
                     series = if (searchHidden) emptyList() else state.searchSeries,
-                    onSeriesSelect = { s -> seriesFromSearch = true; openSeriesTmdbId = s.tmdbId; searching = false },
+                    onSeriesSelect = openSeriesFromSearch,
                     cardLoadingStyle = state.cardLoadingStyle,
                     animationsEnabled = state.animationsEnabled,
                     filters = state.searchFilters,
@@ -1272,6 +1370,16 @@ fun MediaLibraryScreen(
                     // Ao voltar do player, os detalhes reabrem na temporada do episódio tocado.
                     ep.seasonNumber?.let { viewModel.onAction(MediaLibraryAction.SelectSeason(series.tmdbId, it)) }
                     viewModel.onAction(MediaLibraryAction.OpenEpisode(ep, following))
+                },
+                onRestartEpisode = { ep, following ->
+                    viewModel.onAction(MediaLibraryAction.ClearOpenVideoState)
+                    ep.seasonNumber?.let { viewModel.onAction(MediaLibraryAction.SelectSeason(series.tmdbId, it)) }
+                    viewModel.onAction(MediaLibraryAction.OpenEpisode(ep, following, restart = true))
+                },
+                episodeReportSender = { ep ->
+                    { reason, note, onResult ->
+                        viewModel.onAction(MediaLibraryAction.ReportEpisode(ep, episodeReportTitle(series.title, ep), reason, note, onResult))
+                    }
                 },
                 onFilterClick = { filter ->
                     seriesFromSearch = true
@@ -1339,7 +1447,7 @@ internal fun MediaCardUi.needsLowRamPlaybackWarning(): Boolean = videoHeight >= 
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun scrollOnlyIfHidden(content: @Composable () -> Unit) {
+internal fun scrollOnlyIfHidden(content: @Composable () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val spec = remember(density) { ScrollOnlyIfHidden(with(density) { 20.dp.toPx() }) }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)

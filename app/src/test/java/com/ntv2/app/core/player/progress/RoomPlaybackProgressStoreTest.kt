@@ -68,6 +68,37 @@ class RoomPlaybackProgressStoreTest {
     }
 
     @Test
+    fun `selo aos 75 por cento, posicao continua salva`() = runTest {
+        val hist = InMemoryHistoryDao()
+        val store = RoomPlaybackProgressStore(InMemoryProgressDao(), hist)
+        store.recordOpened(meta("ep"))
+        store.onProgress("ep", positionMs = 74_000L * 72, durationMs = 7_200_000L)
+        assertFalse(hist.rows.getValue("ep").completed)
+        store.onProgress("ep", positionMs = 75_000L * 72, durationMs = 7_200_000L)
+        assertTrue(hist.rows.getValue("ep").completed)
+        assertEquals(75_000L * 72, store.resumePositionMs("ep", 7_200_000L))
+        assertEquals(listOf("ep"), store.continueWatching().map { it.mediaId })
+        assertFalse(store.history().single().completed)
+    }
+
+    @Test
+    fun `rever um concluido mantem o selo e volta a em andamento`() = runTest {
+        val store = RoomPlaybackProgressStore(InMemoryProgressDao(), InMemoryHistoryDao())
+        store.recordOpened(meta("ep"))
+        store.onProgress("ep", positionMs = 7_199_000L, durationMs = 7_200_000L)
+        assertEquals(1f, store.watchedFractions(listOf("ep"))["ep"])
+
+        store.recordOpened(meta("ep"))
+        store.onProgress("ep", positionMs = 5_000L, durationMs = 7_200_000L)
+        assertEquals(1f, store.watchedFractions(listOf("ep"))["ep"])
+        assertTrue(store.history().single().completed)
+
+        store.onProgress("ep", positionMs = 720_000L, durationMs = 7_200_000L)
+        assertEquals(PlaybackProgressPolicy.WATCHED_FRACTION, store.watchedFractions(listOf("ep"))["ep"])
+        assertFalse(store.history().single().completed)
+    }
+
+    @Test
     fun `recordOpened cria a linha e progresso na janela util vira continuar assistindo`() = runTest {
         val hist = InMemoryHistoryDao()
         val store = RoomPlaybackProgressStore(RecordingDao(emptyMap()), hist)
@@ -206,5 +237,17 @@ class RoomPlaybackProgressStoreTest {
         store.onProgress("a", positionMs = 7200 * 1_000L - 1_000L, durationMs = 7200 * 1_000L)
         assertTrue(prog.rows.getValue("a").deleted)
         assertEquals(emptyMap<String, Long>(), store.savedPositions(listOf("a")))
+    }
+
+    @Test
+    fun `sair antes de carregar nao tira o titulo de continuar assistindo`() = runTest {
+        val store = RoomPlaybackProgressStore(InMemoryProgressDao(), InMemoryHistoryDao())
+        store.recordOpened(meta("a"))
+        store.onProgress("a", positionMs = 60_000L, durationMs = 7200 * 1_000L)
+        store.onProgress("a", positionMs = 60_000L, durationMs = 0L)
+        store.onProgress("a", positionMs = 0L, durationMs = 7200 * 1_000L)
+        val item = store.continueWatching().single()
+        assertEquals(60_000L, item.lastPositionMs)
+        assertEquals(7200 * 1_000L, item.durationMs)
     }
 }

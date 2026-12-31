@@ -87,7 +87,7 @@ class InMemoryHistoryDao : ProfiledRows<WatchHistoryEntity>(), WatchHistoryDao {
     ) {
         val e = get(profileId, mediaId) ?: return
         table(profileId)[mediaId] =
-            e.copy(lastPositionMs = positionMs, durationMs = durationMs, completed = completed, updatedAt = updatedAt)
+            e.copy(lastPositionMs = positionMs, durationMs = durationMs, completed = e.completed || completed, updatedAt = updatedAt)
         publish()
     }
     override suspend fun markDeleted(profileId: String, mediaId: String, updatedAt: Long) {
@@ -105,7 +105,7 @@ class InMemoryHistoryDao : ProfiledRows<WatchHistoryEntity>(), WatchHistoryDao {
         profileId: String, mediaId: String, positionMs: Long, durationMs: Long, completed: Boolean
     ) {
         val e = get(profileId, mediaId) ?: return
-        table(profileId)[mediaId] = e.copy(lastPositionMs = positionMs, durationMs = durationMs, completed = completed)
+        table(profileId)[mediaId] = e.copy(lastPositionMs = positionMs, durationMs = durationMs, completed = e.completed || completed)
         publish()
     }
     override suspend fun deleteAll() { rows.clear(); others.clear(); publish() }

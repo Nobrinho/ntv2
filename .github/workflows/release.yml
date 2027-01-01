@@ -59,6 +59,18 @@ jobs:
             -PtelegramApiId="$TELEGRAM_API_ID" \
             -PtelegramApiHash="$TELEGRAM_API_HASH"
 
+      # APK já testado e assinado; só a liberação espera. Depois da data, este passo não faz nada.
+      # shortcut: o job do GitHub dura no máximo 6 h, então a tag só pode subir até ~5 h antes da data.
+      - name: Esperar a data de lançamento
+        env:
+          LIBERAR_EM: "2027-01-01T00:00:00-04:00"
+        run: |
+          ALVO=$(date -d "$LIBERAR_EM" +%s)
+          while FALTA=$(( ALVO - $(date +%s) )); [ "$FALTA" -gt 0 ]; do
+            echo "Faltam $(( FALTA / 60 )) min para liberar."
+            sleep $(( FALTA < 300 ? FALTA : 300 ))
+          done
+
       - name: Preparar APK e manifesto
         id: metadata
         env:
